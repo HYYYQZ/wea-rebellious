@@ -305,6 +305,8 @@ public partial class MainWindow
         AddCredit("\u638c\u95e8 HY", "\u4ea7\u54c1\u5b9a\u4e49\u3001\u67b6\u6784\u91cd\u6784\u3001\u8d28\u91cf\u9a8c\u8bc1\u3001\u989d\u5ea6\u8d5e\u52a9\u3001\u968f\u673a\u8e29\u5239\u8f66\u3001\u6325\u821e\u9700\u6c42\u5927\u780d\u5200\u3001\u8180\u80f1\u9a71\u52a8\u7684 USB \u70ed\u63d2\u62d4\u6d4b\u8bd5\uff0c\u4ee5\u53ca\u6218\u7565\u6027\u558a 666\u3002\u517c\u4efb\u9879\u76ee\u6700\u5927\u7684\u9700\u6c42\u6765\u6e90\u4e0e\u9700\u6c42\u81a8\u80c0\u6cbb\u7406\u8d1f\u8d23\u4eba\u3002");
         box.Children.Add(Text("\u672c\u9879\u76ee\u65e0\u610f\u6539\u53d8\u4e16\u754c\uff0c\u53ea\u60f3\u8ba9\u81ea\u5df1\u7684\u4e16\u754c\u597d\u7528\u4e00\u70b9\u3002", 14, muted));
         var links = new WrapPanel();
+        links.Margin = new Thickness(0, 12, 0, 0);
+        links.Children.Add(ProjectLink("Telegram \u7FA4", "https://t.me/+bgG4KoNuD7s5ZTQ1"));
         box.Children.Add(links);
         content.Children.Add(Card(box));
     }

@@ -22,3 +22,5 @@ dotnet --list-sdks
 - 这是依赖系统运行时的 x64 构建。运行成品需要 .NET 8 Desktop Runtime x64，无须安装 SDK。
 - ADB、匹配的 scrcpy 和 Android APK 不由这个脚本打包。USB 联测按对应版本的说明准备，不要把任意版本的二进制混入。
 - 打包时一并保留 `LICENSE`、`LICENSE-SCOPE.md` 和 `packaging/licenses/windows/` 下的 Windows 第三方许可与声明。第三方组件维持各自许可；这一步不替代分发清单与最终验收。
+
+[构建 Windows EXE 安装器](packaging/installer/README.md)

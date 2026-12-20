@@ -17,3 +17,7 @@ WEA 把真实 Android 应用放到 Windows 桌面，不另开一套模拟器。W
 ## 使用和许可
 
 [Alpha 使用说明与反监控倡议](docs/alpha-use-notice.md)介绍授权、通知和剪贴板的行为。WEA 自有代码按 MIT 许可提供，第三方组件、scrcpy 衍生补丁及品牌素材的范围见 [LICENSE-SCOPE.md](LICENSE-SCOPE.md)。本源码快照不含成品、设备配置或签名材料。正式的运行时对应源码获取位置随发布说明提供。
+
+## 项目交流
+
+[加入 Telegram 群](https://t.me/+bgG4KoNuD7s5ZTQ1)，交流使用体验、反馈问题。反馈前请先去除个人信息和设备标识。
