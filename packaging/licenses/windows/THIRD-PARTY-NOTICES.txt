@@ -1,4 +1,4 @@
-WEA Alpha | Windows third-party notices (candidate, not a release)
+WEA Alpha | Windows build-output notices (not the complete installer)
 
 MQTTnet and MQTTnet.Extensions.ManagedClient 4.3.7.1207: MIT, see MQTTnet-LICENSE.txt.
 Upstream source: https://github.com/dotnet/MQTTnet/tree/740d605fd2c25922fad6ea60e78e8370356e95dd
@@ -9,5 +9,5 @@ Microsoft.Windows.SDK.NET.dll and WinRT.Runtime.dll: unmodified binaries from Mi
 https://aka.ms/WinSDKLicenseURL
 https://learn.microsoft.com/en-us/legal/windows-sdk/redist#microsoftwindowssdknetref
 
-ADB and .NET Desktop Runtime are not present. Obtain from the respective official distributors. The patched scrcpy runtime is separately documented and is not part of this ZIP.
+This notice covers the plain Windows build output. The complete Alpha Windows installer adds the matching self-built ADB and patched scrcpy client/server. For those components, use the notices shipped with the installer and the corresponding source archives on the same release page. The Microsoft .NET Desktop Runtime 8 remains a prerequisite and is not bundled.
 The release checksum inventory must correspond to the exact distributed files, including these notices.

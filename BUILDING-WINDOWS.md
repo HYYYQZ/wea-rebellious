@@ -17,6 +17,8 @@ dotnet --list-sdks
 
 首次构建需要通过 NuGet 还原项目依赖。Release 文件在 `bin/fluent-release/`，入口是 `WEA.exe`。不加 `-Publish` 则只做普通构建。
 
+Alpha 发布构建有意启用 `WEA_MULTI_DESKTOP_PREVIEW`（给已配对手机新增受信电脑）和 `WEA_LOCAL_DRAFT_PREVIEW`（Windows 原生输入框与整段上屏）。这不是测试构建；此命令不启用 `WEA_FIRST_SETUP_TEST`、`WEA_Z2R_TEST` 或 `WEA_REVERSE_CLIPBOARD_PREVIEW`。常规文字剪贴板仍由匹配的 scrcpy 会话处理。
+
 ## 构建输出不等于发布包
 
 - 这是依赖系统运行时的 x64 构建。运行成品需要 .NET 8 Desktop Runtime x64，无须安装 SDK。
