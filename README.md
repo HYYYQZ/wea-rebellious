@@ -8,6 +8,8 @@
 
 [下载与发布说明](https://github.com/HYYYQZ/wea-rebellious/releases) · [问题反馈](https://github.com/HYYYQZ/wea-rebellious/issues) · [Telegram 群](https://t.me/+bgG4KoNuD7s5ZTQ1)
 
+![进击的牛马 Windows 控制台实机截图](docs/images/windows-console.png)
+
 ## ✨ 现在能做什么
 
 | 功能 | 怎么用 |
@@ -44,6 +46,17 @@ flowchart LR
 ```
 
 Windows 端使用 .NET 8、WPF 与 MQTTnet，Android 端使用 Kotlin 和 Eclipse Paho。开发者可看 [Windows 构建说明](BUILDING-WINDOWS.md)、[安装器构建说明](packaging/installer/README.md) 和 [Android 源码说明](android/README.md)。
+
+## 🛠️ 后续开发计划
+
+先把已经能用的功能做稳，再加新功能。以下是方向，不绑定版本号或发布日期。
+
+- **近期：连接与通知稳定性。** 扩大 Windows 11 与 Android 机型实测，重点覆盖首次配对、USB／无线重连、睡眠唤醒、覆盖更新后恢复通知，以及重开控制台后的渠道过滤。
+- **近期：让问题更好排查。** 把运行环境、ADB、配对和通知状态区分清楚，让用户知道问题卡在哪一步，而不是靠反复重装试错。
+- **后续：优先复用成熟上游。** 盘点 scrcpy 已有能力，逐步收敛重复实现；文件管理先评估现有 ADB 工具，再决定哪些功能值得自己做。
+- **探索：设备卡媒体控制和状态指示。** 先小范围验证实际用途和兼容性。原通知的精确跳转、动作和快捷回复暂缓，不作为 Alpha 承诺。
+
+发布以 GitHub 为准；如补充 Gitee 国内下载，仅提供同版安装包和校验清单，不维护第二套代码。
 
 ## 🧡 交流与反馈
 
