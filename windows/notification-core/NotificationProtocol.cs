@@ -5,7 +5,7 @@ namespace Wea.Notification;
 
 // The v1 format is compatible with the previous companion's notification line.
 // Parsing does not authenticate the sender or authorize notification access.
-public sealed record NotificationEvent(Guid EventId, string Package, string AppName, string Title, string Text, bool Sensitive) { public override string ToString() => "NotificationEvent([redacted])"; }
+public sealed record NotificationEvent(Guid EventId, string Package, string AppName, string Title, string Text, bool Sensitive) { public string? ChannelId { get; init; } public override string ToString() => "NotificationEvent([redacted])"; }
 
 public static class NotificationParser
 {
@@ -39,11 +39,20 @@ public static class NotificationParser
                 if (string.IsNullOrWhiteSpace(supplied) || supplied.Length > 255) return false;
                 appName = supplied;
             }
-            notification = new NotificationEvent(id, package, appName, title, text, sensitive.GetBoolean());
+            string? channelId = null;
+            if (root.TryGetProperty("channelId", out var channel) && channel.ValueKind == JsonValueKind.String)
+            {
+                var suppliedChannel = channel.GetString();
+                if (IsUsableChannel(suppliedChannel)) channelId = suppliedChannel;
+            }
+            notification = new NotificationEvent(id, package, appName, title, text, sensitive.GetBoolean()) { ChannelId = channelId };
             return true;
         }
         catch (Exception e) when (e is JsonException or DecoderFallbackException or ArgumentException or InvalidOperationException) { return false; }
     }
+
+    internal static bool IsUsableChannel(string? channel) =>
+        channel is { Length: > 0 and <= 512 } && !string.IsNullOrWhiteSpace(channel) && !channel.Any(char.IsControl);
 
     private static bool RequiredString(JsonElement obj, string key, int max, out string value)
     {

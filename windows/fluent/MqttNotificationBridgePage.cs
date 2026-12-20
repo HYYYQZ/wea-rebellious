@@ -110,6 +110,8 @@ internal sealed class MqttNotificationBridgePage : UserControl, IAsyncDisposable
     }
 
     private readonly AppAppearanceStore appearanceStore;
+    internal NotificationChannelFilter ChannelFilter { get; } = new(Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "WEA", "notification-channel-blocklist-v1.json"));
     public MqttNotificationBridgePage(PortMappingManager portMappingManager, MqttPublicBusSession sharedPublicBus, Brush foreground, Brush muted, Brush warning, AppAppearanceStore appearanceStore)
     {
         this.appearanceStore = appearanceStore;
@@ -1128,7 +1130,7 @@ internal sealed class MqttNotificationBridgePage : UserControl, IAsyncDisposable
         toastSink.ActivationDiagnosticChanged -= OnToastActivationDiagnostic;
         toastSink.ActivationDiagnosticChanged += OnToastActivationDiagnostic;
         string topic = $"wea/devices/{selected.DeviceId:D}/notifications";
-        var handler = new MqttNotificationHandler(selected.DeviceId, toastSink, acceptRealNotifications);
+        var handler = new MqttNotificationHandler(selected.DeviceId, toastSink, acceptRealNotifications, ChannelFilter);
         await publicBus.SubscribeAsync(NotificationOwnerId, selected.DeviceId, topic,
             async (message, token) => await HandleNotificationAsync(message, handler, service, selected.DeviceId, token));
         notificationSubscribed = true;
@@ -1156,6 +1158,14 @@ internal sealed class MqttNotificationBridgePage : UserControl, IAsyncDisposable
             return;
         }
         string eventId = result.Event.EventId.ToString("D");
+        if (result.Filtered)
+        {
+            message.ThrowIfExpired();
+            var filteredAck = JsonSerializer.SerializeToUtf8Bytes(new { type = "notification-ack", eventId, result = "user-filtered" });
+            await service.PublishWithExpiryAsync($"wea/devices/{deviceId:D}/commands", filteredAck, TimeSpan.FromSeconds(30), cancellationToken: token);
+            UpdateBusinessStatus("通知已按黑名单屏蔽，未提交 Toast。", false);
+            return;
+        }
         if (result.Result == NotificationResult.Retry)
         {
             UpdateBusinessStatus("业务执行：Toast 投递失败或结果未确认；可能已尝试 Show，未发送业务成功回执。eventId=" + eventId + "；" + correlation, true);

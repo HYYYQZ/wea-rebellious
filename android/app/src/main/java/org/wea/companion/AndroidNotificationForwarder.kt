@@ -210,7 +210,7 @@ internal object AndroidNotificationForwarder {
                 title = title,
                 text = text,
                 eventId = eventId,
-                synthetic = NotificationSourcePolicy.synthetic
+                synthetic = NotificationSourcePolicy.synthetic, channelId = channelId
             )
             val properties = MqttProperties().apply {
                 setMessageExpiryInterval(TimeUnit.MILLISECONDS.toSeconds(MESSAGE_LIFETIME_MS))
@@ -342,10 +342,16 @@ internal object AndroidNotificationForwarder {
             if (source != "wea-host") return
             try {
                 val value = JSONObject(String(message.payload, UTF_8))
-                if (value.optString("type") != "notification-ack" || value.optString("result") != "toast-submitted") return
+                val result = value.optString("result")
+                if (value.optString("type") != "notification-ack" ||
+                    (result != "toast-submitted" && result != "user-filtered")) return
                 val eventId = value.optString("eventId")
                 val deadline = pendingAcks.remove(eventId) ?: return
                 if (deadline < System.currentTimeMillis()) return
+                if (result == "user-filtered") {
+                    lastDeliveryStatus = "Windows 已按应用与渠道屏蔽这条通知。"
+                    return
+                }
                 acknowledged.incrementAndGet()
                 lastDeliveryStatus = "WEA 已提交 Toast 并返回业务 ACK。"
             } catch (_: Exception) {

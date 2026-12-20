@@ -43,6 +43,7 @@ internal sealed class MqttNotificationControlPage : UserControl
     private readonly Brush muted;
     private readonly Brush warning;
     private readonly ComboBox devices = new();
+    private readonly NotificationChannelFilterPanel channelFilterPanel;
     private readonly Button refreshButton;
     private readonly Button confirmBindingButton;
     private readonly Button toggleButton;
@@ -116,6 +117,7 @@ internal sealed class MqttNotificationControlPage : UserControl
         devices.Padding = new Thickness(8);
         devices.SelectionChanged += async (_, _) =>
         {
+            channelFilterPanel?.SelectDevice((devices.SelectedItem as Choice)?.DeviceId ?? Guid.Empty);
             if (!populating && devices.SelectedItem is Choice selected)
             {
                 explicitDeviceId = selected.DeviceId;
@@ -166,6 +168,12 @@ internal sealed class MqttNotificationControlPage : UserControl
         businessState = AddStatus(status, "业务执行：等待通知");
         activationState = AddStatus(status, "Toast 点击：尚未发生");
         root.Children.Add(Card(status));
+        if (sharedController is MqttNotificationBridgePage bridge)
+        {
+            channelFilterPanel = new NotificationChannelFilterPanel(bridge.ChannelFilter, foreground, muted);
+            channelFilterPanel.SelectDevice(Guid.Empty);
+            root.Children.Add(Card(channelFilterPanel));
+        }
         root.Children.Add(Card(Text("手机首次通知访问仍由用户在 Android 系统设置中授权。WEA 不会读取通知正文来判断连接状态，也不会替用户更改系统授权。", 13, muted)));
         Content = root;
 

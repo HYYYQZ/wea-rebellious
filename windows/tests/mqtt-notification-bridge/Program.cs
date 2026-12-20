@@ -345,6 +345,65 @@ try { await handler.ProcessAsync(Message(device, Event(Guid.NewGuid(), synthetic
 catch (TimeoutException) { expired = true; }
 Check(expired && sink.Count == 2, "expired message rejected before business side effect");
 
+var channelTmp = Path.Combine(Path.GetTempPath(), "wea-channel-" + Guid.NewGuid().ToString("N"), "rules.json");
+var channelFilter = new NotificationChannelFilter(channelTmp);
+var channelSink = new CapturingSink();
+var channelHandler = new MqttNotificationHandler(device, channelSink, true, channelFilter);
+async Task<MqttNotificationResult> ChannelEvent(string? channel, string package = "test.app", Guid? id = null, bool synthetic = false)
+{
+    Guid eventKey = id ?? Guid.NewGuid();
+    byte[] bytes = System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(new { version = 1, type = "notification", package, appName = "App",
+        title = "test private title", text = "test private body", eventId = eventKey, synthetic, sensitive = !synthetic, channelId = channel });
+    return await channelHandler.ProcessAsync(Message(device, bytes, Guid.NewGuid(), DateTimeOffset.UtcNow.AddSeconds(30)), CancellationToken.None);
+}
+var received = await ChannelEvent("status");
+var statusKey = new NotificationChannelKey(device, "test.app", "status");
+Check(received.Event?.ChannelId == "status" && channelFilter.Recent(device).Single().Key == statusKey, "authenticated Toast stored as channel-only history");
+await ChannelEvent("not-counted", synthetic: true);
+Check(channelFilter.Recent(device).Length == 1, "synthetic notification excluded from real history");
+channelFilter.SetBlocked(statusKey, true);
+var filteredId = Guid.NewGuid();
+var filtered = await ChannelEvent("status", id: filteredId);
+Check(filtered.Filtered && channelSink.Count == 2, "exact app and channel blocked before Toast");
+Check(!(await ChannelEvent("alarm")).Filtered && !(await ChannelEvent("status", "other.app")).Filtered, "same app other channel and other app same channel still deliver");
+Check(!(await ChannelEvent(null)).Filtered && channelFilter.Recent(device)[0].Key is null, "legacy phone still delivers but cannot create broad rule");
+Check(!(await ChannelEvent(new string('x', 513))).Filtered && channelFilter.Recent(device)[0].Key is null, "oversized channel ignored, never truncated to a matching channel");
+var again = new NotificationChannelFilter(channelTmp);
+Check(again.Rules(device).Single() == statusKey && again.Rules(Guid.NewGuid()).Length == 0 && again.Recent(device).Length == 0, "rules persist per device, recent history does not");
+var rulesText = File.ReadAllText(channelTmp);
+Check(!rulesText.Contains("test private") && !rulesText.Contains("AppName") && !rulesText.Contains("EventId"), "policy file excludes text, labels and event history");
+channelFilter.SetBlocked(statusKey, false);
+Check((await ChannelEvent("status", id: filteredId)).Filtered && !(await ChannelEvent("status")).Filtered, "unblock is prospective, a suppressed event is not replayed in the same session");
+for (int i = 0; i < 25; i++) await ChannelEvent("channel-" + i);
+Check(channelFilter.Recent(device).Length == 20 && channelFilter.Recent(device)[0].Key?.ChannelId == "channel-24" &&
+    channelFilter.Recent(device)[19].Key?.ChannelId == "channel-5", "keep only the most recent 20 in newest-first order");
+File.Delete(channelTmp);
+Directory.Delete(Path.GetDirectoryName(channelTmp)!);
+
+
+var corruptDirectory = Path.Combine(Path.GetTempPath(), "wea-filter-invalid-" + Guid.NewGuid().ToString("N"));
+Directory.CreateDirectory(corruptDirectory);
+var corruptPath = Path.Combine(corruptDirectory, "rules.json");
+try
+{
+    foreach (var (label, contents) in new[] {
+        ("malformed JSON", "{unfinished"),
+        ("invalid rule", "[{\"DeviceId\":\"00000000-0000-0000-0000-000000000000\",\"Package\":\"test.app\",\"ChannelId\":\"status\"}]"),
+        ("oversized rule file", new string(' ', 10 * 1024 * 1024 + 1))
+    })
+    {
+        File.WriteAllText(corruptPath, contents);
+        var unreadable = new NotificationChannelFilter(corruptPath);
+        Check(unreadable.CouldNotLoadRules && unreadable.Rules(device).Length == 0 &&
+              !unreadable.IsBlocked(device, received.Event!), label + " leaves notification forwarding usable");
+        bool corruptWriteRefused = false;
+        try { unreadable.SetBlocked(statusKey, true); } catch (IOException) { corruptWriteRefused = true; }
+        Check(corruptWriteRefused && File.ReadAllText(corruptPath) == contents, label + " is never overwritten");
+    }
+}
+finally { File.Delete(corruptPath); Directory.Delete(corruptDirectory); }
+
+
 Console.WriteLine($"Passed {checks} authenticated MQTT notification handler checks");
 
 static MqttBusMessage Message(Guid deviceId, byte[] payload, Guid messageId, DateTimeOffset expiresAt) =>

@@ -6,7 +6,7 @@ import java.util.UUID
 
 /** Builds the bounded v1 WEA notification event without retaining notification text. */
 internal object AndroidNotificationPayloadEncoder {
-    fun encode(packageName: String, appName: String, title: String, text: String, eventId: String, synthetic: Boolean = false): ByteArray {
+    fun encode(packageName: String, appName: String, title: String, text: String, eventId: String, synthetic: Boolean = false, channelId: String? = null): ByteArray {
         require(packageName.isNotBlank() && packageName.length <= 255)
         require(appName.isNotBlank() && appName.length <= 255)
         val normalizedEventId = UUID.fromString(eventId).toString()
@@ -22,6 +22,10 @@ internal object AndroidNotificationPayloadEncoder {
             .put("text", text.take(1500))
             .put("sensitive", !synthetic)
             .put("eventId", normalizedEventId)
+            .apply {
+                if (channelId != null && channelId.length <= 512 && channelId.isNotBlank() &&
+                    channelId.none { it.isISOControl() }) put("channelId", channelId)
+            }
             .toString()
             .toByteArray(StandardCharsets.UTF_8)
     }
