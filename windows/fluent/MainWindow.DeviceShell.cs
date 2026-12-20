@@ -306,6 +306,9 @@ public partial class MainWindow
         box.Children.Add(Text("\u672c\u9879\u76ee\u65e0\u610f\u6539\u53d8\u4e16\u754c\uff0c\u53ea\u60f3\u8ba9\u81ea\u5df1\u7684\u4e16\u754c\u597d\u7528\u4e00\u70b9\u3002", 14, muted));
         var links = new WrapPanel();
         links.Margin = new Thickness(0, 12, 0, 0);
+        var homepage = ProjectLink("GitHub \u9879\u76EE\u4E3B\u9875", "https://github.com/HYYYQZ/wea-rebellious");
+        homepage.Margin = new Thickness(0, 0, 8, 0);
+        links.Children.Add(homepage);
         links.Children.Add(ProjectLink("Telegram \u7FA4", "https://t.me/+bgG4KoNuD7s5ZTQ1"));
         box.Children.Add(links);
         content.Children.Add(Card(box));
