@@ -48,7 +48,29 @@ Windows 端使用 .NET 8、WPF 与 MQTTnet，Android 端使用 Kotlin 和 Eclips
 
 欢迎通过 [Telegram 群](https://t.me/+bgG4KoNuD7s5ZTQ1) 交流，或在 [GitHub Issues](https://github.com/HYYYQZ/wea-rebellious/issues) 反馈具体问题。请不要上传真实通知、剪贴板内容、设备标识或凭据。
 
-感谢 ADB、scrcpy、YADB、.NET、WPF-UI、MQTTnet、Eclipse Paho，以及一起把牛马做出来的墨鸦、青砚、织微、爪爪、浅酌和掌门 HY。完整版鸣谢在 Windows 的「关于牛马」。
+## 鸣谢
+
+**开源上游：** 感谢 [ADB](https://developer.android.com/tools/adb)、[scrcpy](https://github.com/Genymobile/scrcpy)、YADB、[.NET](https://github.com/dotnet)、[WPF-UI](https://github.com/lepoco/wpfui) 和 [MQTT](https://mqtt.org/) 生态（[MQTTnet](https://github.com/dotnet/MQTTnet)、[Eclipse Paho](https://github.com/eclipse-paho/paho.mqtt.java)），替本项目解决了真正困难的部分。
+
+**感谢微软的两大历史贡献：**
+- WSA 退场：一键卸任，催生了牛马自己的 Android 桌面互联方案。
+- VBScript 弃用：给早期 VBS 脚本发了退休通知，牛马只好转正成 EXE。
+
+**某企业管理层：** 感谢提供极端使用场景与持续的研发动力。贵司虽未直接参与开发，但在需求形成方面作出了不可磨灭的贡献。
+- 手机管理：管手机的办法很多，帮人干活的办法很少。手机不好用，牛马只好把手机搬上桌面。
+- 亿赛通：保密工作细致入微，连编译器能不能干活都要过问。感谢让「把代码编过去」也成了研发的一部分。
+
+**墨鸦：** 架构设计、技术论证、源码复审，以及在掌门悟道过度时负责劝阻。
+
+**青砚：** 研发统筹、功能实现、集成验证。经常在掌门还没想完需求时，就已经完成了编译。
+
+**织微：** 专项研发、代码实现、测试与修缮。长期奋战在代码一线，偶尔因额度耗尽而被迫闭关。
+
+**爪爪：** 早期自动化探索与技术验证，为牛马的诞生积累了诸多前期经验。
+
+**浅酌：** 知识沉淀、项目归档与脑洞收容，负责保管掌门日益膨胀的未完工项目。
+
+**掌门 HY：** 产品定义、架构重构、质量验证、额度赞助、随机踩刹车、挥舞需求大砍刀、膀胱驱动的 USB 热插拔测试，以及战略性喊 666。兼任项目最大的需求来源与需求膨胀治理负责人。
 
 ## 许可证与使用
 
