@@ -1,0 +1,28 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <DefineConstants>$(DefineConstants);WEA_Z2R_TEST</DefineConstants>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../notification-core/NotificationCore.csproj" />
+    <ProjectReference Include="../../mqtt-bus/MqttBus.csproj" />
+    <Compile Include="../../fluent/MqttNotificationHandler.cs" Link="MqttNotificationHandler.cs" />
+    <Compile Include="../../fluent/MqttNotificationControlProtocol.cs" Link="MqttNotificationControlProtocol.cs" />
+    <Compile Include="../../fluent/WindowsToastShortcutPolicy.cs" Link="WindowsToastShortcutPolicy.cs" />
+    <Compile Include="../../fluent/ToastSettingDiagnostic.cs" Link="ToastSettingDiagnostic.cs" />
+    <Compile Include="../../fluent/ToastActivationTimeline.cs" Link="ToastActivationTimeline.cs" />
+    <Compile Include="../../fluent/NotificationLaunchConsent.cs" Link="NotificationLaunchConsent.cs" />
+    <Compile Include="../../core/Adb.cs" Link="Adb.cs" />
+    <Compile Include="../../core/AdbHostDiscovery.cs" Link="AdbHostDiscovery.cs" />
+    <Compile Include="../../core/PortMappings.cs" Link="PortMappings.cs" />
+    <Compile Include="../../core/DeviceIdentity.cs" Link="DeviceIdentity.cs" />
+    <Compile Include="../../core/MqttPortDefaults.cs" Link="MqttPortDefaults.cs" />
+    <Compile Include="../../core/DeviceConnectionSelection.cs" Link="DeviceConnectionSelection.cs" />
+    <Compile Include="../../core/ScrcpyLaunchPlan.cs" Link="ScrcpyLaunchPlan.cs" />
+    <Compile Include="../../core/LaunchCommand.cs" Link="LaunchCommand.cs" />
+    <Compile Include="../../core/ScrcpyApplicationLauncher.cs" Link="ScrcpyApplicationLauncher.cs" />
+  </ItemGroup>
+</Project>

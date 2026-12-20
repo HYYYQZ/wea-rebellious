@@ -1,0 +1,11 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup><OutputType>Exe</OutputType><TargetFramework>net8.0</TargetFramework><ImplicitUsings>enable</ImplicitUsings></PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../../fluent/AndroidPackageActions.cs" />
+    <Compile Include="../../core/Adb.cs" />
+    <Compile Include="../../core/AdbHostDiscovery.cs" />
+    <Compile Include="../../core/MqttPortDefaults.cs" />
+    <Compile Include="../../core/PortMappings.cs" />
+    <Compile Include="../../core/DeviceIdentity.cs" />
+  </ItemGroup>
+</Project>

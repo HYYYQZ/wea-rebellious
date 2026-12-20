@@ -1,0 +1,19 @@
+diff --git a/app/src/input_manager.c b/app/src/input_manager.c
+--- a/app/src/input_manager.c
++++ b/app/src/input_manager.c
+@@ -851,6 +851,15 @@ sc_input_manager_process_mouse_button(struct sc_input_manager *im,
+     bool control = im->controller;
+     bool paused = im->screen->paused;
+     bool down = event->type == SDL_EVENT_MOUSE_BUTTON_DOWN;
++    if (control && !paused && down && event->button == SDL_BUTTON_LEFT) {
++        // The phone caret location is not available here. Approximate it by
++        // the most recent click in this window, in SDL window coordinates.
++        SDL_Rect area = { (int) event->x, (int) event->y, 1, 1 };
++        if (!SDL_SetTextInputArea(im->screen->window, &area, 0)) {
++            LOGW("Could not set IME candidate area: %s", SDL_GetError());
++        }
++    }
++
+ 
+     enum sc_mouse_button button = sc_mouse_button_from_sdl(event->button);
+     if (button == SC_MOUSE_BUTTON_UNKNOWN) {

@@ -1,0 +1,64 @@
+diff --git a/app/src/controller.c b/app/src/controller.c
+--- a/app/src/controller.c
++++ b/app/src/controller.c
+@@ -1,6 +1,10 @@
+ #include "controller.h"
+ 
+ #include <assert.h>
++#include <SDL3/SDL_timer.h>
++#ifdef _WIN32
++# include <windows.h>
++#endif
+ 
+ #include "util/log.h"
+ 
+@@ -194,13 +198,48 @@ run_controller(void *data) {
+         }
+         sc_mutex_unlock(&controller->mutex);
+ 
+-        if (sc_get_log_level() <= SC_LOG_LEVEL_VERBOSE) {
++        // Never log input or clipboard payloads in the experiment.
++        if (sc_get_log_level() <= SC_LOG_LEVEL_VERBOSE
++                && msg.type != SC_CONTROL_MSG_TYPE_SET_CLIPBOARD
++                && msg.type != SC_CONTROL_MSG_TYPE_INJECT_TEXT) {
+             sc_control_msg_log(&msg);
+         }
+ 
++        bool paste = msg.type == SC_CONTROL_MSG_TYPE_SET_CLIPBOARD
++                  && msg.set_clipboard.paste;
++#ifdef _WIN32
++        HANDLE paste_mutex = NULL;
++        if (paste) {
++            paste_mutex = CreateMutexW(NULL, FALSE,
++                    L"Local\\scrcpy-ime-experiment-paste-v1");
++            if (!paste_mutex) {
++                sc_control_msg_destroy(&msg);
++                LOGE("Cannot create paste lock");
++                error = true;
++                break;
++            }
++            DWORD status = WaitForSingleObject(paste_mutex, INFINITE);
++            if (status != WAIT_OBJECT_0 && status != WAIT_ABANDONED) {
++                CloseHandle(paste_mutex);
++                sc_control_msg_destroy(&msg);
++                LOGE("Cannot acquire paste lock");
++                error = true;
++                break;
++            }
++        }
++#endif
+         bool eos;
+         bool ok = process_msg(controller, &msg, &eos);
+         sc_control_msg_destroy(&msg);
++        // Android's paste event is asynchronous. This is a provisional delay,
++        // not an acknowledgement that the application consumed the text.
++        if (paste && ok) SDL_Delay(250);
++#ifdef _WIN32
++        if (paste_mutex) {
++            ReleaseMutex(paste_mutex);
++            CloseHandle(paste_mutex);
++        }
++#endif
+         if (!ok) {
+             if (eos) {
+                 LOGD("Controller stopped (socket closed)");

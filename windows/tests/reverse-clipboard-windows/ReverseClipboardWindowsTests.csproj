@@ -1,0 +1,7 @@
+<Project Sdk="Microsoft.NET.Sdk">
+<PropertyGroup><OutputType>Exe</OutputType><TargetFramework>net8.0-windows</TargetFramework><UseWPF>true</UseWPF><Nullable>enable</Nullable></PropertyGroup>
+<ItemGroup>
+<Compile Include="../../core/ReverseClipboardPolicy.cs" Link="ReverseClipboardPolicy.cs" />
+<Compile Include="../../fluent/ReverseClipboardWindowsWrite.cs" Link="ReverseClipboardWindowsWrite.cs" />
+<Compile Include="../../core/ScrcpyReverseIngress.cs" Link="ScrcpyReverseIngress.cs" /><Compile Include="../../fluent/ScrcpyReverseWindowsReceiver.cs" Link="ScrcpyReverseWindowsReceiver.cs" /></ItemGroup>
+</Project>

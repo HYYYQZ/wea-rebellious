@@ -1,0 +1,10 @@
+WEA Alpha candidate | Android open-source notices
+Not a release sign-off. Match the final signed candidate against this inventory before distributing.
+
+resolved-android-release.csv enumerates the exact resolved runtime inputs. Some inputs may be merged or optimized out.
+android-license-evidence.csv maps published license metadata and exact embedded attribution to each archive.
+embedded/ preserves notices found in the corresponding AARs and JARs, including nested classes.jar.
+
+AndroidX, JetBrains annotations, Kotlin, kotlinx.coroutines and Guava ListenableFuture license terms: see Apache-2.0.txt and the component evidence.
+Guava ListenableFuture 1.0 did not declare a license in its POM. See the exact source header included here.
+Eclipse Paho MQTT v5 1.2.5 is distributed under the Eclipse Distribution License v1.0 option; see the upstream copyright notice and its dual-license statement.

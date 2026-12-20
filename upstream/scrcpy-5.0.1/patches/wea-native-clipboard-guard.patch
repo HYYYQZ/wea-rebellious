@@ -1,0 +1,52 @@
+diff --git a/server/src/main/java/com/genymobile/scrcpy/control/Controller.java b/server/src/main/java/com/genymobile/scrcpy/control/Controller.java
+index 55d6e11..ce33713 100644
+--- a/server/src/main/java/com/genymobile/scrcpy/control/Controller.java
++++ b/server/src/main/java/com/genymobile/scrcpy/control/Controller.java
+@@ -146,15 +146,23 @@ public class Controller implements AsyncProcessor, VirtualDisplayListener {
+         if (clipboardAutosync) {
+             // If control and autosync are enabled, synchronize Android clipboard to the computer automatically
+             if (clipboardManager != null) {
++                final long clipboardEnabledAt = System.currentTimeMillis();
++                final long[] lastClipboardTimestamp = {clipboardEnabledAt};
+                 clipboardManager.addPrimaryClipChangedListener(() -> {
+                     if (isSettingClipboard.get()) {
+                         // This is a notification for the change we are currently applying, ignore it
+                         return;
+                     }
+-                    String text = Device.getClipboardText();
+-                    if (text != null) {
+-                        DeviceMessage msg = DeviceMessage.createClipboard(text);
+-                        sender.send(msg);
++                    synchronized (lastClipboardTimestamp) {
++                        CharSequence text;
++                        try {
++                            text = clipboardManager.getNewPlainText(clipboardEnabledAt, lastClipboardTimestamp[0], lastClipboardTimestamp);
++                        } catch (RuntimeException e) {
++                            return;
++                        }
++                        if (text != null) {
++                            sender.send(DeviceMessage.createClipboard(text.toString()));
++                        }
+                     }
+                 });
+             } else {
+diff --git a/server/src/main/java/com/genymobile/scrcpy/wrappers/ClipboardManager.java b/server/src/main/java/com/genymobile/scrcpy/wrappers/ClipboardManager.java
+index 89f3c8f..7004ae5 100644
+--- a/server/src/main/java/com/genymobile/scrcpy/wrappers/ClipboardManager.java
++++ b/server/src/main/java/com/genymobile/scrcpy/wrappers/ClipboardManager.java
+@@ -61,6 +61,15 @@ public final class ClipboardManager {
+                 && plain.getBytes(utf8).length <= 65536 ? plain : null;
+     }
+ 
++    public CharSequence getNewPlainText(long enabledAtMillis, long lastTimestamp, long[] timestampOut) {
++        ClipData clip = manager.getPrimaryClip();
++        CharSequence text = weaNewPlainText(clip, enabledAtMillis, lastTimestamp, System.currentTimeMillis());
++        if (text != null) {
++            timestampOut[0] = clip.getDescription().getTimestamp();
++        }
++        return text;
++    }
++
+     public boolean setText(CharSequence text) {
+         // Set text and origin in one OS write. Match the companion's MQTT
+         // writer so neither draft paste nor forwarded PC text can echo back.

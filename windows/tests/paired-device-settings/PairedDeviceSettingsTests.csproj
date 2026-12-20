@@ -1,0 +1,4 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup><OutputType>Exe</OutputType><TargetFramework>net8.0</TargetFramework></PropertyGroup>
+  <ItemGroup><Compile Include="../../fluent/PairedDeviceNotes.cs" Link="PairedDeviceNotes.cs"/><Compile Include="../../fluent/PairedDeviceLookup.cs" Link="PairedDeviceLookup.cs"/><Compile Include="../../core/Adb.cs" Link="AdbDevice.cs"/></ItemGroup>
+</Project>

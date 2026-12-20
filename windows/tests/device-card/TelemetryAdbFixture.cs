@@ -1,0 +1,1 @@
+namespace Wea.Core { internal static class AdbHostDiscovery { internal static string ReadDeviceTelemetryFields(string epoch) => throw new System.InvalidOperationException("Offline fixture must not access ADB."); } }

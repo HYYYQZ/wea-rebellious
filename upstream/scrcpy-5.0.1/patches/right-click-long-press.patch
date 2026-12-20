@@ -1,0 +1,85 @@
+diff --git a/app/src/control_msg.h b/app/src/control_msg.h
+--- a/app/src/control_msg.h
++++ b/app/src/control_msg.h
+@@ -50,4 +50,6 @@ enum sc_control_msg_type {
+     SC_CONTROL_MSG_TYPE_RESIZE_DISPLAY,
+     SC_CONTROL_MSG_TYPE_SCAN_FILE,
++    // Client-only queue item; never serialized as a protocol message.
++    SC_CONTROL_MSG_TYPE_CLIENT_LONG_PRESS = 0x100,
+ };
+ 
+diff --git a/app/src/control_msg.c b/app/src/control_msg.c
+--- a/app/src/control_msg.c
++++ b/app/src/control_msg.c
+@@ -365,6 +365,7 @@ sc_control_msg_is_droppable(const struct sc_control_msg *msg) {
+         && msg->type != SC_CONTROL_MSG_TYPE_UHID_DESTROY
+         && msg->type != SC_CONTROL_MSG_TYPE_INJECT_TEXT
+         && msg->type != SC_CONTROL_MSG_TYPE_INJECT_KEYCODE
+-        && msg->type != SC_CONTROL_MSG_TYPE_SET_CLIPBOARD;
++        && msg->type != SC_CONTROL_MSG_TYPE_SET_CLIPBOARD
++        && msg->type != SC_CONTROL_MSG_TYPE_CLIENT_LONG_PRESS;
+ }
+ 
+diff --git a/app/src/controller.c b/app/src/controller.c
+--- a/app/src/controller.c
++++ b/app/src/controller.c
+@@ -140,6 +140,19 @@ sc_controller_resize_display(struct sc_controller *controller,
+ static bool
+ process_msg(struct sc_controller *controller,
+             const struct sc_control_msg *msg, bool *eos) {
++    if (msg->type == SC_CONTROL_MSG_TYPE_CLIENT_LONG_PRESS) {
++        // Serialize the press and release on the controller thread so other
++        // input events cannot interrupt the synthetic finger gesture.
++        struct sc_control_msg touch = *msg;
++        touch.type = SC_CONTROL_MSG_TYPE_INJECT_TOUCH_EVENT;
++        touch.inject_touch_event.action = AMOTION_EVENT_ACTION_DOWN;
++        if (!process_msg(controller, &touch, eos)) return false;
++        SDL_Delay(700);
++        touch.inject_touch_event.action = AMOTION_EVENT_ACTION_UP;
++        touch.inject_touch_event.pressure = 0.0f;
++        return process_msg(controller, &touch, eos);
++    }
++
+     static uint8_t serialized_msg[SC_CONTROL_MSG_MAX_SIZE];
+     size_t length = sc_control_msg_serialize(msg, serialized_msg);
+     if (!length) {
+@@ -201,7 +214,8 @@ run_controller(void *data) {
+         // Never log input or clipboard payloads in the experiment.
+         if (sc_get_log_level() <= SC_LOG_LEVEL_VERBOSE
+                 && msg.type != SC_CONTROL_MSG_TYPE_SET_CLIPBOARD
+-                && msg.type != SC_CONTROL_MSG_TYPE_INJECT_TEXT) {
++                && msg.type != SC_CONTROL_MSG_TYPE_INJECT_TEXT
++                && msg.type != SC_CONTROL_MSG_TYPE_CLIENT_LONG_PRESS) {
+             sc_control_msg_log(&msg);
+         }
+ 
+diff --git a/app/src/input_manager.c b/app/src/input_manager.c
+--- a/app/src/input_manager.c
++++ b/app/src/input_manager.c
+@@ -851,6 +851,26 @@ sc_input_manager_process_mouse_button(struct sc_input_manager *im,
+     bool control = im->controller;
+     bool paused = im->screen->paused;
+     bool down = event->type == SDL_EVENT_MOUSE_BUTTON_DOWN;
++    if (control && !paused && event->button == SDL_BUTTON_RIGHT
++            && !(SDL_GetModState() & SDL_KMOD_SHIFT)) {
++        if (down) {
++            struct sc_control_msg msg = {
++                .type = SC_CONTROL_MSG_TYPE_CLIENT_LONG_PRESS,
++                .inject_touch_event = {
++                    .action = AMOTION_EVENT_ACTION_DOWN,
++                    .pointer_id = SC_POINTER_ID_GENERIC_FINGER,
++                    .position = sc_input_manager_get_position(im, event->x, event->y),
++                    .pressure = 1.f,
++                    .action_button = 0,
++                    .buttons = 0,
++                },
++            };
++            if (!sc_controller_push_msg(im->controller, &msg)) {
++                LOGW("Could not queue long press");
++            }
++        }
++        return;
++    }
+     if (control && !paused && down && event->button == SDL_BUTTON_LEFT) {
+         // The phone caret location is not available here. Approximate it by
+         // the most recent click in this window, in SDL window coordinates.

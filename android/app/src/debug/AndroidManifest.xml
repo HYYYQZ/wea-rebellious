@@ -1,0 +1,20 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <application android:testOnly="true">
+        <activity android:name=".PairingProbeActivity" android:exported="false" />
+        <provider android:name=".PairingIdentityProbeProvider"
+            android:authorities="${applicationId}.pairingidentity"
+            android:enabled="${weaIdentityProbeEnabled}" android:exported="true"
+            android:grantUriPermissions="false" />
+        <service
+            android:name=".SyntheticMqttNotificationListener"
+            android:label="WEA MQTT synthetic test listener"
+            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.service.notification.NotificationListenerService" />
+            </intent-filter>
+        </service>
+    </application>
+</manifest>

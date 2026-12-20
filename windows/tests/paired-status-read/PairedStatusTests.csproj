@@ -1,0 +1,7 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup><OutputType>Exe</OutputType><TargetFramework>net8.0</TargetFramework></PropertyGroup>
+  <ItemGroup><Compile Include="../../fluent/PairedStatusRead.cs" Link="PairedStatusRead.cs"/></ItemGroup>
+  <ItemGroup><Compile Include="../../fluent/UsbResumeHint.cs" Link="UsbResumeHint.cs"/><Compile Include="../../core/Adb.cs" Link="Adb.cs"/><Compile Include="../../core/DeviceConnectionSelection.cs" Link="DeviceConnectionSelection.cs"/></ItemGroup>
+  <ItemGroup><Compile Include="../../fluent/UsbResumeReverse.cs" Link="UsbResumeReverse.cs"/><Compile Include="../../core/AdbHostDiscovery.cs" Link="AdbHostDiscovery.cs"/><Compile Include="../../core/DeviceIdentity.cs" Link="DeviceIdentity.cs"/><Compile Include="../../core/MqttPortDefaults.cs" Link="MqttPortDefaults.cs"/><Compile Include="../../core/PortMappings.cs" Link="PortMappings.cs"/></ItemGroup>
+  <ItemGroup><Compile Include="../../fluent/UsbRecoveryAttempts.cs" Link="UsbRecoveryAttempts.cs"/></ItemGroup>
+</Project>

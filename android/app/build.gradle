@@ -1,0 +1,69 @@
+plugins {
+    id "com.android.application"
+    id "org.jetbrains.kotlin.android"
+    id "org.jetbrains.kotlin.plugin.compose"
+}
+android {
+    namespace "org.wea.companion"
+    compileSdk 35
+    defaultConfig {
+        applicationId "org.wea.companion"; minSdk 26; targetSdk 35; versionCode 4; versionName providers.fileContents(rootProject.layout.projectDirectory.file("../VERSION")).asText.get().trim(); testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
+        buildConfigField "boolean", "WEA_REVERSE_CLIPBOARD_PREVIEW", (providers.gradleProperty("weaReverseClipboardPreview").orNull == "true").toString()
+        testInstrumentationRunnerArguments += [
+            "weaMqttDeviceId": System.getenv("WEA_MQTT_TEST_DEVICE_ID") ?: "",
+            "weaMqttUserName": System.getenv("WEA_MQTT_TEST_USERNAME") ?: "",
+            "weaMqttPassword": System.getenv("WEA_MQTT_TEST_PASSWORD") ?: "",
+            "weaMqttPort": System.getenv("WEA_MQTT_TEST_PORT") ?: "21883"
+        ]
+    }
+    buildTypes {
+        debug {
+            def ordinaryPairingFixture = providers.gradleProperty("weaOrdinaryPairingValidation").orNull == "true"
+            if (ordinaryPairingFixture && providers.gradleProperty("weaPairingProbe").orNull == "true") throw new GradleException("Use only one pairing fixture")
+            applicationIdSuffix ordinaryPairingFixture ? ".ordinarypairing" : providers.gradleProperty("weaPairingProbe").orNull == "true" ? ".pairingprobe" : ".mqttdebug"
+            versionNameSuffix ordinaryPairingFixture ? "-ordinary-pairing-validation" : providers.gradleProperty("weaPairingProbe").orNull == "true" ? "-pairing-probe" : "-mqtt-debug"
+            manifestPlaceholders = [weaIdentityProbeEnabled: (providers.gradleProperty("weaPairingProbe").orNull == "true").toString()]
+        }
+    }
+    if (providers.gradleProperty("weaPairingProbe").orNull == "true") {
+        sourceSets.androidTestDebug.assets.srcDir(layout.buildDirectory.dir("generated/weaPairingProbeLegacy"))
+    }
+    buildFeatures { compose true; buildConfig true }
+    compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
+    kotlinOptions { jvmTarget = "17" }
+}
+if (providers.gradleProperty("weaPairingProbe").orNull == "true") {
+    def fixtureDir = layout.buildDirectory.dir("generated/weaPairingProbeLegacy")
+    def fixtureKeys = tasks.register("generateWeaPairingProbeTestKeys") {
+        outputs.dir(fixtureDir)
+        doLast {
+            def dir = fixtureDir.get().asFile
+            dir.mkdirs()
+            def javaBin = new File(System.getProperty("java.home"), "bin")
+            def keytool = new File(javaBin, System.getProperty("os.name").startsWith("Windows") ? "keytool.exe" : "keytool")
+            ["host": "wea-fixture.invalid", "phone": "wea-phone.invalid"].each { role, dns ->
+                def p12 = new File(dir, role + ".p12")
+                if (!p12.exists()) {
+                    project.exec {
+                        commandLine keytool, "-J-Dkeystore.pkcs12.legacy", "-genkeypair", "-alias", "fixture",
+                            "-keyalg", "EC", "-groupname", "secp256r1", "-dname", "CN=" + dns, "-ext", "SAN=dns:" + dns,
+                            "-validity", "3650", "-storetype", "PKCS12", "-keystore", p12, "-storepass", "wea-fixture", "-noprompt"
+                    }
+                }
+            }
+        }
+    }
+    tasks.matching { it.name == "mergeDebugAndroidTestAssets" }.configureEach { dependsOn(fixtureKeys) }
+}
+dependencies {
+    implementation platform("androidx.compose:compose-bom:2024.12.01")
+    implementation "androidx.activity:activity-compose:1.10.0"
+    implementation "androidx.compose.material3:material3:1.3.1"
+    implementation "androidx.compose.ui:ui"
+    implementation "androidx.compose.ui:ui-tooling-preview"
+    testImplementation "junit:junit:4.13.2"
+    implementation "org.eclipse.paho:org.eclipse.paho.mqttv5.client:1.2.5"
+    androidTestImplementation "junit:junit:4.13.2"
+    androidTestImplementation "androidx.test:runner:1.6.2"
+    androidTestImplementation "androidx.test.ext:junit:1.2.1"
+}

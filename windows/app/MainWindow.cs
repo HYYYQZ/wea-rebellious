@@ -1,0 +1,51 @@
+﻿using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Threading;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+using Wea.Core;
+
+namespace Wea.App {
+ public class MainWindow:Window {
+  readonly Brush bg=B("#171717"), panel=B("#242424"), fg=B("#F4F4F4"), muted=B("#ACACAC"), orange=B("#FF8A32"), green=B("#70D596");
+  StackPanel content,nav; TextBlock status; Button refresh; int generation;
+  static Brush B(string s){return (Brush)new BrushConverter().ConvertFromString(s);}
+  static TextBlock Text(string s,double size,Brush color){return new TextBlock{Text=s,FontSize=size,Foreground=color,TextWrapping=TextWrapping.Wrap,VerticalAlignment=VerticalAlignment.Center};}
+  Button Btn(string s){var button=new Button{Content=s,Foreground=fg,Background=B("#34302D"),BorderThickness=new Thickness(0),Padding=new Thickness(14,9,14,9),Margin=new Thickness(0,5,8,5),Cursor=System.Windows.Input.Cursors.Hand};var template=new ControlTemplate(typeof(Button));var border=new FrameworkElementFactory(typeof(Border));border.SetValue(Border.CornerRadiusProperty,new CornerRadius(8));border.SetValue(Border.BackgroundProperty,new System.Windows.TemplateBindingExtension(Button.BackgroundProperty));border.SetValue(Border.PaddingProperty,new System.Windows.TemplateBindingExtension(Button.PaddingProperty));var cp=new FrameworkElementFactory(typeof(ContentPresenter));cp.SetValue(ContentPresenter.HorizontalAlignmentProperty,new System.Windows.TemplateBindingExtension(Button.HorizontalContentAlignmentProperty));cp.SetValue(ContentPresenter.VerticalAlignmentProperty,VerticalAlignment.Center);border.AppendChild(cp);template.VisualTree=border;button.Template=template;button.MouseEnter+=(o,e)=>{if(button.IsEnabled)button.Opacity=0.8;};button.MouseLeave+=(o,e)=>button.Opacity=1;return button;}
+  Border Card(UIElement child){return new Border{Background=panel,CornerRadius=new CornerRadius(14),Padding=new Thickness(18),Margin=new Thickness(0,12,0,0),Child=child};}
+  public MainWindow(){Title="进击的牛马 · WEA";Width=980;Height=650;MinWidth=800;MinHeight=540;Background=bg;Foreground=fg;FontFamily=new FontFamily("Microsoft YaHei UI");WindowStartupLocation=WindowStartupLocation.CenterScreen;
+   try { Icon=BitmapFrame.Create(new Uri("pack://application:,,,/assets/branding/jinji-niuma.ico",UriKind.Absolute)); } catch {}
+   var grid=new Grid();grid.RowDefinitions.Add(new RowDefinition{Height=new GridLength(65)});grid.RowDefinitions.Add(new RowDefinition());Content=grid;
+   var header=new StackPanel{Orientation=Orientation.Horizontal,Margin=new Thickness(20,10,20,10)};
+   var img=new Image{Width=40,Height=40,Margin=new Thickness(0,0,12,0)}; try{img.Source=BitmapFrame.Create(new Uri("pack://application:,,,/assets/branding/jinji-niuma.ico",UriKind.Absolute));}catch{} header.Children.Add(img); header.Children.Add(Text("进击的牛马",19,fg));grid.Children.Add(header);
+   var body=new Grid{Margin=new Thickness(16,0,16,16)};body.ColumnDefinitions.Add(new ColumnDefinition{Width=new GridLength(155)});body.ColumnDefinitions.Add(new ColumnDefinition());Grid.SetRow(body,1);grid.Children.Add(body);
+   nav=new StackPanel{Margin=new Thickness(0,8,12,0)};body.Children.Add(nav);var scroller=new ScrollViewer{VerticalScrollBarVisibility=ScrollBarVisibility.Auto};Grid.SetColumn(scroller,1);body.Children.Add(scroller);content=new StackPanel{Margin=new Thickness(8,8,4,8)};scroller.Content=content;
+   string[] names={"设备连接","应用管理","通知桥接","输入与剪贴板","文件交互","网络互补","系统设置"};string[] icons={"\uE8EA","\uE71D","\uE7F4","\uE77F","\uE8B7","\uE774","\uE713"};for(int i=0;i<names.Length;i++){string n=names[i];var b=Btn(n);var label=new StackPanel{Orientation=Orientation.Horizontal};label.Children.Add(new TextBlock{Text=icons[i],FontFamily=new FontFamily("Segoe MDL2 Assets"),FontSize=15,Width=28,Foreground=muted,VerticalAlignment=VerticalAlignment.Center});label.Children.Add(Text(n,14,fg));b.Content=label;b.Tag=n;b.Background=bg;b.HorizontalContentAlignment=HorizontalAlignment.Left;b.Margin=new Thickness(0,0,0,5);b.Click+=(sender,e)=>ShowPage(n);nav.Children.Add(b);} ShowPage("设备连接");
+  }
+  void Heading(string title,string subtitle){content.Children.Clear();content.Children.Add(new TextBlock{Text=title,FontSize=31,FontWeight=FontWeights.Bold,Foreground=fg,Margin=new Thickness(0,0,0,8)});content.Children.Add(Text(subtitle,14,muted));}
+  void ShowPage(string page){foreach(Button b in nav.Children){bool active=(string)b.Tag==page;b.Background=active?B("#38291F"):bg;var label=(StackPanel)b.Content;((TextBlock)label.Children[0]).Foreground=active?orange:muted;((TextBlock)label.Children[1]).Foreground=active?orange:fg;}generation++;if(page!="设备连接"){Heading(page,"功能开发中");var box=new StackPanel();box.Children.Add(Text("此功能尚未实现",19,fg));box.Children.Add(new TextBlock{Text="当前为界面验收原型，不会执行设备操作或展示模拟成功状态。",Foreground=muted,TextWrapping=TextWrapping.Wrap,Margin=new Thickness(0,12,0,0)});content.Children.Add(Card(box));return;}
+   Heading("设备连接","管理你的外接式 Android 设备 · USB ADB 与网络 ADB");var heading=(TextBlock)content.Children[0];content.Children.RemoveAt(0);var row=new DockPanel();var add=Btn("＋");add.ToolTip="添加网络 ADB 设备";add.FontSize=22;add.Padding=new Thickness(12,0,12,0);add.Click+=(a,b)=>AddNetwork();DockPanel.SetDock(add,Dock.Right);row.Children.Add(add);row.Children.Add(heading);content.Children.Insert(0,row);var c=new StackPanel();c.Children.Add(Text("ADB 设备",19,fg));status=Text("准备检查设备…",14,muted);status.Margin=new Thickness(0,12,0,5);c.Children.Add(status);refresh=Btn("刷新设备");refresh.HorizontalAlignment=HorizontalAlignment.Left;refresh.Click+=(s,e)=>Refresh();c.Children.Add(refresh);content.Children.Add(Card(c));var note=new TextBlock{Text="支持添加网络设备；自动部署及健康检查尚未接入。",Foreground=orange,TextWrapping=TextWrapping.Wrap,Margin=new Thickness(0,16,0,0)};content.Children.Add(note);Refresh();
+  }
+  void Refresh(){int current=++generation;var target=status;var button=refresh;target.Foreground=muted;target.Text="正在检查 ADB 设备…";button.IsEnabled=false;
+   ThreadPool.QueueUserWorkItem(delegate {string result;bool ok=false;try{string adb=Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"platform-tools", "adb.exe");if(!File.Exists(adb))throw new FileNotFoundException("缺少程序自带的 platform-tools\\adb.exe，请保持程序及依赖目录完整。");var devices=new DeviceManager(new AdbProcess(adb)).Discover();ok=true;if(devices.Count==0)result="未发现已连接设备。请连接 USB 或通过 ADB 建立网络连接并完成授权。";else{var lines=new List<string>();foreach(var d in devices){string state=d.State=="device"?"已连接":d.State=="unauthorized"?"等待设备授权":d.State=="offline"?"离线":d.State;lines.Add((String.IsNullOrEmpty(d.Model)?"Android 设备":d.Model.Replace('_',' '))+"  ·  "+state+"\n连接地址 / 标识："+d.Transport);}result=String.Join("\n\n",lines.ToArray());}}catch(Exception ex){result="无法检查 ADB："+ex.Message+"\n请检查程序自带的 ADB 依赖及服务状态。";} Dispatcher.BeginInvoke(new Action(delegate{if(current!=generation)return;target.Text=result;target.Foreground=ok?fg:orange;button.IsEnabled=true;}));});
+  }
+  void AddNetwork(){
+   var win=new Window{Title="添加网络 ADB 设备",Owner=this,Width=550,Height=490,MinWidth=500,MinHeight=460,Background=bg,Foreground=fg,FontFamily=FontFamily,WindowStartupLocation=WindowStartupLocation.CenterOwner};
+   var root=new StackPanel{Margin=new Thickness(24)};win.Content=new ScrollViewer{Content=root,VerticalScrollBarVisibility=ScrollBarVisibility.Auto};
+   root.Children.Add(Text("添加网络设备",24,fg));root.Children.Add(new TextBlock{Text="无线调试请先输入配对地址和配对码。配对成功后，使用手机无线调试主页上的连接地址连接（端口可能不同）。",Foreground=muted,TextWrapping=TextWrapping.Wrap,Margin=new Thickness(0,10,0,14)});
+   var mode=new ComboBox{Margin=new Thickness(0,0,0,12),Padding=new Thickness(8),ItemsSource=new[]{"TCP/IP 直接连接","无线调试配对"},SelectedIndex=0};root.Children.Add(mode);
+   root.Children.Add(Text("IP 地址和端口",14,fg));var endpoint=new TextBox{Margin=new Thickness(0,6,0,12),Padding=new Thickness(8),Text=""};root.Children.Add(endpoint);
+   var hint=Text("例如 192.168.1.10:5555；省略端口时 ADB 默认使用 5555。",12,muted);root.Children.Add(hint);
+   var codeLabel=new TextBlock{Text="六位配对码",Foreground=fg,Margin=new Thickness(0,12,0,4),Visibility=Visibility.Collapsed};root.Children.Add(codeLabel);var code=new PasswordBox{Padding=new Thickness(8),MaxLength=6,Visibility=Visibility.Collapsed};root.Children.Add(code);
+   var msg=new TextBlock{Foreground=orange,TextWrapping=TextWrapping.Wrap,Margin=new Thickness(0,10,0,0)};root.Children.Add(msg);var submit=Btn("连接");submit.HorizontalAlignment=HorizontalAlignment.Left;root.Children.Add(submit);
+   mode.SelectionChanged+=(o,e)=>{bool pair=mode.SelectedIndex==1;codeLabel.Visibility=code.Visibility=pair?Visibility.Visible:Visibility.Collapsed;hint.Text=pair?"请输入手机配对窗口显示的 IP:配对端口。":"例如 192.168.1.10:5555；省略端口时 ADB 默认使用 5555。";submit.Content=pair?"配对":"连接";msg.Text="";};
+   submit.Click+=(o,e)=>{string addr=endpoint.Text.Trim();bool pair=mode.SelectedIndex==1;string secret=code.Password;code.Clear();if(pair && !addr.Contains(":")){msg.Text="无线配对需要输入 IP 和配对端口。";return;}submit.IsEnabled=false;mode.IsEnabled=false;msg.Text=pair?"正在配对…":"正在连接…";
+    ThreadPool.QueueUserWorkItem(delegate{string message;bool success=false;try{string adb=Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"platform-tools","adb.exe");if(!File.Exists(adb))throw new FileNotFoundException("缺少程序自带 ADB");var m=new DeviceManager(new AdbProcess(adb));var r=pair?m.Pair(addr,secret):m.Connect(addr);string output=(r.Output+"\n"+r.Error).Trim();success=r.ExitCode==0 && (pair?output.IndexOf("Successfully paired",StringComparison.OrdinalIgnoreCase)>=0:(output.StartsWith("connected to ",StringComparison.OrdinalIgnoreCase)||output.StartsWith("already connected to ",StringComparison.OrdinalIgnoreCase)));message=output.Length==0?"ADB 未返回结果，请检查设备和地址。":output;if(success&&pair)message+="\n配对成功后请切换到直接连接，输入无线调试主页显示的连接地址和端口。";}catch(Exception ex){message=ex.Message;}win.Dispatcher.BeginInvoke(new Action(delegate{if(!win.IsVisible)return;msg.Text=message;msg.Foreground=success?green:orange;submit.IsEnabled=true;mode.IsEnabled=true;if(success&&!pair && status!=null)Refresh();}));});
+   };win.ShowDialog();
+  }
+  [STAThread] public static void Main(){var app=new Application();app.Run(new MainWindow());}
+ }
+}

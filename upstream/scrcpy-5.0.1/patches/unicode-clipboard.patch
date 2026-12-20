@@ -1,0 +1,33 @@
+diff --git a/app/src/keyboard_sdk.c b/app/src/keyboard_sdk.c
+--- a/app/src/keyboard_sdk.c
++++ b/app/src/keyboard_sdk.c
+@@ -303,6 +303,29 @@ sc_key_processor_process_text(struct sc_key_processor *kp,
+         return;
+     }
+ 
++    // Experimental: route non-ASCII UTF-8 commits through this session's
++    // existing clipboard control message. ASCII keeps upstream behavior.
++    const unsigned char *p = (const unsigned char *) event->text;
++    while (*p && *p < 0x80) {
++        ++p;
++    }
++    if (*p) {
++        struct sc_control_msg msg;
++        msg.type = SC_CONTROL_MSG_TYPE_SET_CLIPBOARD;
++        msg.set_clipboard.sequence = SC_SEQUENCE_INVALID;
++        msg.set_clipboard.paste = true;
++        msg.set_clipboard.text = strdup(event->text);
++        if (!msg.set_clipboard.text) {
++            LOGW("Could not allocate committed text");
++            return;
++        }
++        if (!sc_controller_push_msg(kb->controller, &msg)) {
++            free(msg.set_clipboard.text);
++            LOGW("Could not queue committed text");
++        }
++        return;
++    }
++
+     if (kb->key_inject_mode == SC_KEY_INJECT_MODE_MIXED) {
+         char c = event->text[0];
+         if (isalpha(c) || c == ' ') {

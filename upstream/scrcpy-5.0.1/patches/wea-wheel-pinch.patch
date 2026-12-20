@@ -1,0 +1,278 @@
+diff --git a/app/src/control_msg.h b/app/src/control_msg.h
+index a4a8995..9fd5a14 100644
+--- a/app/src/control_msg.h
++++ b/app/src/control_msg.h
+@@ -52,6 +52,7 @@ enum sc_control_msg_type {
+     SC_CONTROL_MSG_TYPE_SCAN_FILE,
+     // Client-only queue item; never serialized as a protocol message.
+     SC_CONTROL_MSG_TYPE_CLIENT_LONG_PRESS = 0x100,
++    SC_CONTROL_MSG_TYPE_CLIENT_WHEEL_PINCH = 0x101,
+ };
+ 
+ enum sc_copy_key {
+@@ -80,6 +81,12 @@ struct sc_control_msg {
+             struct sc_position position;
+             float pressure;
+         } inject_touch_event;
++        struct {
++            struct sc_position center;
++            uint16_t start_radius;
++            uint16_t end_radius;
++            bool horizontal;
++        } wheel_pinch;
+         struct {
+             struct sc_position position;
+             float hscroll;
+diff --git a/app/src/controller.c b/app/src/controller.c
+index 9df7cff..bdb3e6e 100644
+--- a/app/src/controller.c
++++ b/app/src/controller.c
+@@ -143,9 +143,69 @@ sc_controller_resize_display(struct sc_controller *controller,
+     sc_mutex_unlock(&controller->mutex);
+ }
+ 
++static bool
++process_msg(struct sc_controller *controller,
++            const struct sc_control_msg *msg, bool *eos);
++
++static bool
++process_pinch_point(struct sc_controller *controller,
++                    const struct sc_control_msg *pinch, uint64_t pointer,
++                    enum android_motionevent_action action, int offset,
++                    bool *eos) {
++    struct sc_control_msg touch = {
++        .type = SC_CONTROL_MSG_TYPE_INJECT_TOUCH_EVENT,
++        .inject_touch_event = {
++            .action = action,
++            .pointer_id = pointer,
++            .position = pinch->wheel_pinch.center,
++            .pressure = action == AMOTION_EVENT_ACTION_UP ? 0.f : 1.f,
++        },
++    };
++    if (pinch->wheel_pinch.horizontal) {
++        touch.inject_touch_event.position.point.x += offset;
++    } else {
++        touch.inject_touch_event.position.point.y += offset;
++    }
++    return process_msg(controller, &touch, eos);
++}
++
++static bool
++process_wheel_pinch(struct sc_controller *controller,
++                    const struct sc_control_msg *pinch, bool *eos) {
++    const uint64_t a = SC_POINTER_ID_GENERIC_FINGER;
++    const uint64_t b = SC_POINTER_ID_VIRTUAL_FINGER;
++    int start = pinch->wheel_pinch.start_radius;
++    int end = pinch->wheel_pinch.end_radius;
++    if (!process_pinch_point(controller, pinch, a, AMOTION_EVENT_ACTION_DOWN,
++                             -start, eos)
++            || !process_pinch_point(controller, pinch, b,
++                                    AMOTION_EVENT_ACTION_DOWN, start, eos)) {
++        return false;
++    }
++    // Serialize the complete gesture as one queue item. The device sees
++    // two pointers, not scroll events or an unpaired down/up sequence.
++    for (int step = 1; step <= 4; ++step) {
++        SDL_Delay(12);
++        int radius = start + (end - start) * step / 4;
++        if (!process_pinch_point(controller, pinch, a,
++                                 AMOTION_EVENT_ACTION_MOVE, -radius, eos)
++                || !process_pinch_point(controller, pinch, b,
++                                        AMOTION_EVENT_ACTION_MOVE, radius, eos)) {
++            return false;
++        }
++    }
++    return process_pinch_point(controller, pinch, b, AMOTION_EVENT_ACTION_UP,
++                               end, eos)
++        && process_pinch_point(controller, pinch, a, AMOTION_EVENT_ACTION_UP,
++                               -end, eos);
++}
++
+ static bool
+ process_msg(struct sc_controller *controller,
+             const struct sc_control_msg *msg, bool *eos) {
++    if (msg->type == SC_CONTROL_MSG_TYPE_CLIENT_WHEEL_PINCH) {
++        return process_wheel_pinch(controller, msg, eos);
++    }
+     if (msg->type == SC_CONTROL_MSG_TYPE_CLIENT_LONG_PRESS) {
+         // Serialize the press and release on the controller thread so other
+         // input events cannot interrupt the synthetic finger gesture.
+@@ -216,7 +276,8 @@ run_controller(void *data) {
+         if (sc_get_log_level() <= SC_LOG_LEVEL_VERBOSE
+                 && msg.type != SC_CONTROL_MSG_TYPE_SET_CLIPBOARD
+                 && msg.type != SC_CONTROL_MSG_TYPE_INJECT_TEXT
+-                && msg.type != SC_CONTROL_MSG_TYPE_CLIENT_LONG_PRESS) {
++                && msg.type != SC_CONTROL_MSG_TYPE_CLIENT_LONG_PRESS
++                && msg.type != SC_CONTROL_MSG_TYPE_CLIENT_WHEEL_PINCH) {
+             sc_control_msg_log(&msg);
+         }
+ 
+@@ -229,17 +290,15 @@ run_controller(void *data) {
+                     L"Local\\scrcpy-ime-experiment-paste-v1");
+             if (!paste_mutex) {
+                 sc_control_msg_destroy(&msg);
+-                LOGE("Cannot create paste lock");
+-                error = true;
+-                break;
++                LOGW("Cannot create paste lock");
++                continue;
+             }
+-            DWORD status = WaitForSingleObject(paste_mutex, INFINITE);
++            DWORD status = WaitForSingleObject(paste_mutex, 2000);
+             if (status != WAIT_OBJECT_0 && status != WAIT_ABANDONED) {
+                 CloseHandle(paste_mutex);
+                 sc_control_msg_destroy(&msg);
+-                LOGE("Cannot acquire paste lock");
+-                error = true;
+-                break;
++                LOGW("IME paste was not sent: another paste held the lock");
++                continue;
+             }
+         }
+ #endif
+diff --git a/app/src/input_manager.c b/app/src/input_manager.c
+index 256ab3b..82d5e0a 100644
+--- a/app/src/input_manager.c
++++ b/app/src/input_manager.c
+@@ -37,6 +37,7 @@ sc_input_manager_init(struct sc_input_manager *im,
+     im->sdl_shortcut_mods = sc_shortcut_mods_to_sdl(params->shortcut_mods);
+ 
+     im->vfinger_down = false;
++    im->wea_right_down = false;
+     im->vfinger_invert_x = false;
+     im->vfinger_invert_y = false;
+ 
+@@ -833,6 +834,13 @@ sc_input_manager_get_binding(const struct sc_mouse_binding_set *bindings,
+     }
+ }
+ 
++static bool
++wea_in_frame(struct sc_position pos) {
++    return pos.point.x >= 0 && pos.point.y >= 0
++        && pos.point.x < pos.screen_size.width
++        && pos.point.y < pos.screen_size.height;
++}
++
+ static void
+ sc_input_manager_process_mouse_button(struct sc_input_manager *im,
+                                       const SDL_MouseButtonEvent *event) {
+@@ -851,18 +859,24 @@ sc_input_manager_process_mouse_button(struct sc_input_manager *im,
+     bool control = im->controller;
+     bool paused = im->screen->paused;
+     bool down = event->type == SDL_EVENT_MOUSE_BUTTON_DOWN;
+-    if (control && !paused && event->button == SDL_BUTTON_RIGHT
++    if (event->button == SDL_BUTTON_RIGHT && !down && im->wea_right_down) {
++        im->wea_right_down = false;
++        return;
++    }
++    if (control && !paused && down && event->button == SDL_BUTTON_RIGHT
++            && im->mp && !im->mp->relative_mode
+             && !(SDL_GetModState() & SDL_KMOD_SHIFT)) {
+-        if (down) {
++        im->wea_right_down = true;
++        struct sc_position pos =
++            sc_input_manager_get_position(im, event->x, event->y);
++        if (!im->vfinger_down && !im->mouse_buttons_state && wea_in_frame(pos)) {
+             struct sc_control_msg msg = {
+                 .type = SC_CONTROL_MSG_TYPE_CLIENT_LONG_PRESS,
+                 .inject_touch_event = {
+                     .action = AMOTION_EVENT_ACTION_DOWN,
+                     .pointer_id = SC_POINTER_ID_GENERIC_FINGER,
+-                    .position = sc_input_manager_get_position(im, event->x, event->y),
++                    .position = pos,
+                     .pressure = 1.f,
+-                    .action_button = 0,
+-                    .buttons = 0,
+                 },
+             };
+             if (!sc_controller_push_msg(im->controller, &msg)) {
+@@ -1035,10 +1049,61 @@ sc_input_manager_process_mouse_button(struct sc_input_manager *im,
+     }
+ }
+ 
++static int
++wea_min(int a, int b) {
++    return a < b ? a : b;
++}
++
++static bool
++wea_queue_wheel_pinch(struct sc_input_manager *im, struct sc_position center,
++                     float vertical) {
++    SDL_Keymod mod = SDL_GetModState();
++    if (!(mod & SDL_KMOD_CTRL) || (mod & (SDL_KMOD_ALT | SDL_KMOD_GUI))
++            || vertical == 0.f || !im->controller || im->mp->relative_mode
++            || im->vfinger_down || im->mouse_buttons_state) {
++        return false;
++    }
++    if (!wea_in_frame(center)) {
++        return true;
++    }
++
++    // Choose whichever axis has room around the pointer. Both fingers must
++    // stay inside the current stream coordinates, even on a flexible display.
++    int w = center.screen_size.width;
++    int h = center.screen_size.height;
++    int room_x = wea_min(center.point.x, w - 1 - center.point.x);
++    int room_y = wea_min(center.point.y, h - 1 - center.point.y);
++    bool horizontal = room_x >= room_y;
++    int room = horizontal ? room_x : room_y;
++    int near_radius = wea_min(wea_min(w, h) / 12, room * 2 / 3);
++    int change = near_radius / 3;
++    if (change < 12) {
++        change = 12;
++    }
++    int far_radius = wea_min(near_radius + change, room);
++    if (near_radius < 4 || far_radius - near_radius < 5) {
++        return true;
++    }
++
++    struct sc_control_msg msg = {
++        .type = SC_CONTROL_MSG_TYPE_CLIENT_WHEEL_PINCH,
++        .wheel_pinch = {
++            .center = center,
++            .start_radius = vertical > 0.f ? near_radius : far_radius,
++            .end_radius = vertical > 0.f ? far_radius : near_radius,
++            .horizontal = horizontal,
++        },
++    };
++    if (!sc_controller_push_msg(im->controller, &msg)) {
++        LOGW("Could not queue wheel pinch");
++    }
++    return true;
++}
++
+ static void
+ sc_input_manager_process_mouse_wheel(struct sc_input_manager *im,
+                                      const SDL_MouseWheelEvent *event) {
+-    if (im->camera || !im->kp || im->screen->paused || im->disconnected) {
++    if (im->camera || !im->kp || !im->mp || im->screen->paused || im->disconnected) {
+         return;
+     }
+ 
+@@ -1053,8 +1118,13 @@ sc_input_manager_process_mouse_wheel(struct sc_input_manager *im,
+     uint32_t buttons = SDL_GetMouseState(&mouse_x, &mouse_y);
+     (void) buttons; // Actual buttons are tracked manually to ignore shortcuts
+ 
++    struct sc_position pos = sc_input_manager_get_position(im, mouse_x, mouse_y);
++    if (wea_queue_wheel_pinch(im, pos, event->y)) {
++        return;
++    }
++
+     struct sc_mouse_scroll_event evt = {
+-        .position = sc_input_manager_get_position(im, mouse_x, mouse_y),
++        .position = pos,
+         .hscroll = event->x,
+         .vscroll = event->y,
+         .buttons_state = im->mouse_buttons_state,
+diff --git a/app/src/input_manager.h b/app/src/input_manager.h
+index c986cbc..1dad65b 100644
+--- a/app/src/input_manager.h
++++ b/app/src/input_manager.h
+@@ -33,6 +33,7 @@ struct sc_input_manager {
+     uint16_t sdl_shortcut_mods;
+ 
+     bool vfinger_down;
++    bool wea_right_down;
+     bool vfinger_invert_x;
+     bool vfinger_invert_y;
+ 

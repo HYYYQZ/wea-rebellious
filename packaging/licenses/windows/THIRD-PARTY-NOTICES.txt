@@ -1,0 +1,13 @@
+WEA Alpha | Windows third-party notices (candidate, not a release)
+
+MQTTnet and MQTTnet.Extensions.ManagedClient 4.3.7.1207: MIT, see MQTTnet-LICENSE.txt.
+Upstream source: https://github.com/dotnet/MQTTnet/tree/740d605fd2c25922fad6ea60e78e8370356e95dd
+
+WPF-UI and WPF-UI.Abstractions 4.3.0: MIT and supplied third-party notices; see the preserved package texts.
+
+Microsoft.Windows.SDK.NET.dll and WinRT.Runtime.dll: unmodified binaries from Microsoft.Windows.SDK.NET.Ref 10.0.19041.56. Verified byte-identical. Distributable Code under the Microsoft Windows SDK terms, not covered by a WEA root license.
+https://aka.ms/WinSDKLicenseURL
+https://learn.microsoft.com/en-us/legal/windows-sdk/redist#microsoftwindowssdknetref
+
+ADB and .NET Desktop Runtime are not present. Obtain from the respective official distributors. The patched scrcpy runtime is separately documented and is not part of this ZIP.
+The release checksum inventory must correspond to the exact distributed files, including these notices.

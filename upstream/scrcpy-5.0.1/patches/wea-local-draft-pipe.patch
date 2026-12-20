@@ -1,0 +1,262 @@
+diff --git a/app/src/scrcpy.c b/app/src/scrcpy.c
+index 0967e5d..2706113 100644
+--- a/app/src/scrcpy.c
++++ b/app/src/scrcpy.c
+@@ -117,10 +117,29 @@ sdl_configure_ctrl_c_windows(void) {
+ }
+ #endif // _WIN32
+ 
++#ifdef _WIN32
++#include "wea_draft_pipe.h"
++#endif
++
+ static enum scrcpy_exit_code
+-event_loop(struct scrcpy *s, bool has_screen) {
++event_loop_inner(struct scrcpy *s, bool has_screen
++#ifdef _WIN32
++                 , struct wea_draft_pipe *draft
++#endif
++                 ) {
+     SDL_Event event;
+-    while (SDL_WaitEvent(&event)) {
++    for (;;) {
++#ifdef _WIN32
++        if (draft->file != INVALID_HANDLE_VALUE) {
++            SDL_ClearError();
++            if (!SDL_WaitEventTimeout(&event, 20)) {
++                if (*SDL_GetError()) return SCRCPY_EXIT_FAILURE;
++                wea_pipe_poll(draft, &s->controller);
++                continue;
++            }
++        } else
++#endif
++        if (!SDL_WaitEvent(&event)) return SCRCPY_EXIT_FAILURE;
+         switch (event.type) {
+             case SC_EVENT_DEVICE_DISCONNECTED:
+                 LOGW("Device disconnected");
+@@ -155,8 +174,24 @@ event_loop(struct scrcpy *s, bool has_screen) {
+                 }
+                 break;
+         }
++#ifdef _WIN32
++        wea_pipe_poll(draft, &s->controller);
++#endif
+     }
+-    return SCRCPY_EXIT_FAILURE;
++}
++
++static enum scrcpy_exit_code
++event_loop(struct scrcpy *s, bool has_screen, bool can_draft) {
++#ifdef _WIN32
++    struct wea_draft_pipe draft = {.file = INVALID_HANDLE_VALUE};
++    if (has_screen && can_draft) wea_pipe_open(&draft);
++    enum scrcpy_exit_code status = event_loop_inner(s, has_screen, &draft);
++    wea_pipe_close(&draft);
++    return status;
++#else
++    (void)can_draft;
++    return event_loop_inner(s, has_screen);
++#endif
+ }
+ 
+ // Return true on success, false on error
+@@ -1036,7 +1071,7 @@ aoa_complete:
+         }
+     }
+ 
+-    ret = event_loop(s, options->window);
++    ret = event_loop(s, options->window, controller_started && !s->screen.im.camera);
+ 
+     // Reject all new runnables, and execute the pending ones now
+     // (they could access memory that will be cleaned up below)
+diff --git a/app/src/wea_draft_pipe.h b/app/src/wea_draft_pipe.h
+new file mode 100644
+index 0000000..0dbc9ef
+--- /dev/null
++++ b/app/src/wea_draft_pipe.h
+@@ -0,0 +1,185 @@
++/* WEA modification: private desktop draft transport; no Windows clipboard. */
++#include <stdint.h>
++#include <stdlib.h>
++#include <string.h>
++#include <tlhelp32.h>
++
++struct wea_draft_pipe {
++    HANDLE file;
++    HANDLE parent;
++    unsigned char header[12];
++    uint32_t sequence;
++    DWORD used;
++    DWORD size;
++    char *text;
++    ULONGLONG started;
++};
++
++static void
++wea_pipe_close(struct wea_draft_pipe *p) {
++    if (p->file != INVALID_HANDLE_VALUE) CloseHandle(p->file);
++    if (p->parent) CloseHandle(p->parent);
++    free(p->text);
++    *p = (struct wea_draft_pipe) {.file = INVALID_HANDLE_VALUE};
++}
++
++static DWORD
++wea_parent_pid(void) {
++    HANDLE snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
++    if (snapshot == INVALID_HANDLE_VALUE) return 0;
++    PROCESSENTRY32W entry = {.dwSize = sizeof(entry)};
++    DWORD pid = 0;
++    for (BOOL ok = Process32FirstW(snapshot, &entry); ok;
++         ok = Process32NextW(snapshot, &entry)) {
++        if (entry.th32ProcessID == GetCurrentProcessId()) {
++            pid = entry.th32ParentProcessID;
++            break;
++        }
++    }
++    CloseHandle(snapshot);
++    return pid;
++}
++
++static void
++wea_pipe_open(struct wea_draft_pipe *p) {
++    char name[43];
++    if (GetEnvironmentVariableA("WEA_DRAFT_PIPE", name, sizeof(name)) != 42 ||
++        memcmp(name, "wea-draft-", 10) != 0 ||
++        strspn(name + 10, "0123456789abcdef") != 32) return;
++    char path[52] = "\\\\.\\pipe\\";
++    memcpy(path + 9, name, sizeof(name));
++    DWORD parent_pid = wea_parent_pid();
++    if (!parent_pid) return;
++    p->parent = OpenProcess(SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION,
++                            FALSE, parent_pid);
++    if (!p->parent) return;
++    FILETIME created, exited, kernel, user, child_created;
++    if (!GetProcessTimes(p->parent, &created, &exited, &kernel, &user) ||
++        !GetProcessTimes(GetCurrentProcess(), &child_created, &exited, &kernel, &user) ||
++        CompareFileTime(&created, &child_created) > 0) {
++        wea_pipe_close(p);
++        return;
++    }
++    p->file = CreateFileA(path, GENERIC_READ | GENERIC_WRITE, 0, NULL,
++                          OPEN_EXISTING, SECURITY_SQOS_PRESENT | SECURITY_IDENTIFICATION, NULL);
++    ULONG server = 0;
++    DWORD mode = PIPE_READMODE_BYTE | PIPE_NOWAIT;
++    if (p->file == INVALID_HANDLE_VALUE ||
++        !GetNamedPipeServerProcessId(p->file, &server) || server != parent_pid ||
++        WaitForSingleObject(p->parent, 0) != WAIT_TIMEOUT ||
++        !SetNamedPipeHandleState(p->file, &mode, NULL, NULL)) wea_pipe_close(p);
++}
++
++static uint32_t
++wea_read32(const unsigned char *b) {
++    return ((uint32_t)b[0] << 24) | ((uint32_t)b[1] << 16) |
++           ((uint32_t)b[2] << 8) | b[3];
++}
++
++#ifndef WEA_DRAFT_FIXTURE
++#include "android/input.h"
++#include "android/keycodes.h"
++static bool
++wea_queue_key_pair(struct sc_controller *c, const struct sc_control_msg *down,
++                   const struct sc_control_msg *up) {
++    bool queued = false;
++    sc_mutex_lock(&c->mutex);
++    size_t size = sc_vecdeque_size(&c->queue);
++    // Bound the preview's queue usage; do not drop only the key-up.
++    if (!c->stopped && size < 32 && sc_vecdeque_reserve(&c->queue, size + 2)) {
++        sc_vecdeque_push_noresize(&c->queue, *down);
++        sc_vecdeque_push_noresize(&c->queue, *up);
++        if (!size) sc_cond_signal(&c->msg_cond);
++        queued = true;
++    }
++    sc_mutex_unlock(&c->mutex);
++    return queued;
++}
++#endif
++
++static bool
++wea_confirm_enter(struct sc_controller *controller) {
++    struct sc_control_msg down = {
++        .type = SC_CONTROL_MSG_TYPE_INJECT_KEYCODE,
++        .inject_keycode = {.action = AKEY_EVENT_ACTION_DOWN, .keycode = AKEYCODE_ENTER,
++                           .repeat = 0, .metastate = 0},
++    };
++    struct sc_control_msg up = down;
++    up.inject_keycode.action = AKEY_EVENT_ACTION_UP;
++    return wea_queue_key_pair(controller, &down, &up);
++}
++
++static void
++wea_pipe_receipt(struct wea_draft_pipe *p, bool queued) {
++    unsigned char receipt[9];
++    memcpy(receipt, p->header, 8);
++    receipt[8] = queued;
++    DWORD got;
++    if (!WriteFile(p->file, receipt, sizeof(receipt), &got, NULL) ||
++        got != sizeof(receipt)) wea_pipe_close(p);
++}
++
++/* Keep the SDL thread responsive, and enqueue on the same thread as normal input. */
++static void
++wea_pipe_poll(struct wea_draft_pipe *p, struct sc_controller *controller) {
++    if (p->file == INVALID_HANDLE_VALUE) return;
++    if (WaitForSingleObject(p->parent, 0) != WAIT_TIMEOUT ||
++        (p->started && GetTickCount64() - p->started > 1500)) {
++        wea_pipe_close(p);
++        return;
++    }
++    DWORD got;
++    void *dest = p->text ? (void *)(p->text + p->used) : p->header + p->used;
++    DWORD remaining = (p->text ? p->size : sizeof(p->header)) - p->used;
++    if (!ReadFile(p->file, dest, remaining, &got, NULL)) {
++        if (GetLastError() != ERROR_NO_DATA) wea_pipe_close(p);
++        return;
++    }
++    if (!got) return;
++    if (!p->started) p->started = GetTickCount64();
++    p->used += got;
++    if (got != remaining) return;
++    if (!p->text) {
++        uint32_t id = wea_read32(p->header + 4);
++        DWORD size = wea_read32(p->header + 8);
++        if (!memcmp(p->header, "WEA2", 4)) {
++            if (!id || id <= p->sequence || size) {
++                wea_pipe_close(p);
++                return;
++            }
++            p->sequence = id;
++            p->used = 0;
++            p->started = 0;
++            wea_pipe_receipt(p, WaitForSingleObject(p->parent, 0) == WAIT_TIMEOUT &&
++                                wea_confirm_enter(controller));
++            return;
++        }
++        if (memcmp(p->header, "WEA1", 4) || !id || id <= p->sequence ||
++            !size || size > 65536 || !(p->text = malloc((size_t)size + 1))) {
++            wea_pipe_close(p);
++            return;
++        }
++        p->sequence = id;
++        p->size = size;
++        p->used = 0;
++        return;
++    }
++    char *text = p->text;
++    text[p->size] = '\0';
++    bool queued = false;
++    if (!memchr(text, '\0', p->size) &&
++        MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, text, (int)p->size, NULL, 0) &&
++        WaitForSingleObject(p->parent, 0) == WAIT_TIMEOUT) {
++        struct sc_control_msg msg = {
++            .type = SC_CONTROL_MSG_TYPE_SET_CLIPBOARD,
++            .set_clipboard = {.sequence = 0, .text = text, .paste = true},
++        };
++        queued = sc_controller_push_msg(controller, &msg);
++        if (queued) p->text = NULL;
++    }
++    free(p->text);
++    p->text = NULL;
++    p->used = p->size = 0;
++    p->started = 0;
++    wea_pipe_receipt(p, queued);
++}

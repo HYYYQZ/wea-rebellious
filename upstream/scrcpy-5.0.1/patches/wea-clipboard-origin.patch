@@ -1,0 +1,54 @@
+diff --git a/server/src/main/java/com/genymobile/scrcpy/wrappers/ClipboardManager.java b/server/src/main/java/com/genymobile/scrcpy/wrappers/ClipboardManager.java
+--- a/server/src/main/java/com/genymobile/scrcpy/wrappers/ClipboardManager.java
++++ b/server/src/main/java/com/genymobile/scrcpy/wrappers/ClipboardManager.java
+@@ -4,6 +4,7 @@ import com.genymobile.scrcpy.FakeContext;
+ 
+ import android.content.ClipData;
+ import android.content.Context;
++import android.os.PersistableBundle;
+ 
+ public final class ClipboardManager {
+     private final android.content.ClipboardManager manager;
+@@ -31,7 +32,41 @@ public final class ClipboardManager {
+     }
+ 
++    // Used only for change events in an opted-in, existing control session.
++    public static CharSequence weaNewPlainText(ClipData clip, long enabledAtMillis, long lastTimestamp, long nowMillis) {
++        if (clip == null || android.os.Build.VERSION.SDK_INT < 26 || clip.getItemCount() != 1) {
++            return null;
++        }
++        android.content.ClipDescription info = clip.getDescription();
++        long timestamp = info.getTimestamp();
++        CharSequence label = info.getLabel();
++        if (timestamp <= enabledAtMillis || timestamp <= lastTimestamp || timestamp > nowMillis
++                || !info.hasMimeType(android.content.ClipDescription.MIMETYPE_TEXT_PLAIN)
++                || label != null && "WEA".contentEquals(label)) {
++            return null;
++        }
++        PersistableBundle extras = info.getExtras();
++        if (extras != null && (extras.getBoolean("android.content.extra.IS_SENSITIVE")
++                || extras.getBoolean("org.wea.companion.extra.REMOTE_CLIPBOARD"))) {
++            return null;
++        }
++        ClipData.Item item = clip.getItemAt(0);
++        CharSequence text = item.getText();
++        if (item.getUri() != null || item.getIntent() != null || text == null || text.length() == 0 || text.length() > 65536) {
++            return null;
++        }
++        String plain = text.toString();
++        java.nio.charset.Charset utf8 = java.nio.charset.StandardCharsets.UTF_8;
++        return plain.indexOf(0) == -1 && utf8.newEncoder().canEncode(plain)
++                && plain.getBytes(utf8).length <= 65536 ? plain : null;
++    }
++
+     public boolean setText(CharSequence text) {
+-        ClipData clipData = ClipData.newPlainText(null, text);
++        // Set text and origin in one OS write. Match the companion's MQTT
++        // writer so neither draft paste nor forwarded PC text can echo back.
++        ClipData clipData = ClipData.newPlainText("WEA", text);
++        PersistableBundle extras = new PersistableBundle();
++        extras.putBoolean("org.wea.companion.extra.REMOTE_CLIPBOARD", true);
++        clipData.getDescription().setExtras(extras);
+         manager.setPrimaryClip(clipData);
+         return true;
+     }
