@@ -20,13 +20,13 @@ namespace Wea.Core {
    var start=CreateStartInfo(executable,adbExecutable,plan);
    if(!forwardAudio) start.ArgumentList.Add("--no-audio");
    // Ordinary windows never observe or synchronize the Windows/Android
-   // clipboard automatically. The patched client can still deliver focused,
-   // explicitly committed IME text via its own session's Android paste.
+   // clipboard automatically. Direct typing uses Android's physical keyboard.
+   // Local Draft remains a separate, explicit session paste path.
    start.ArgumentList.Add("--no-clipboard-autosync");
    if(patchedInput) {
-    start.ArgumentList.Add("--keyboard=sdk");
+    start.ArgumentList.Add("--keyboard=uhid");
     start.ArgumentList.Add("--mouse=sdk");
-    start.ArgumentList.Add("--display-ime-policy=hide"); // only this virtual display
+    start.ArgumentList.Add("--display-ime-policy=local"); // keep Android IME on the virtual display
    }
    return start;
   }

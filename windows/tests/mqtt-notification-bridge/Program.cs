@@ -88,11 +88,13 @@ if (!string.IsNullOrEmpty(packaged))
     "audio opt-in changes exactly one scrcpy argument");
  Check(!LaunchCommand.ForAdaptiveAppWindow("fixture-device", "com.android.chrome", "Chrome",(1080,2400,440),1000,1200,false).ForwardAudio,
     "adaptive launch preserves audio opt-out");
-    Check(patched.ArgumentList.Contains("--keyboard=sdk") && patched.ArgumentList.Contains("--mouse=sdk") &&
-          patched.ArgumentList.Contains("--no-clipboard-autosync") && patched.ArgumentList.Contains("--display-ime-policy=hide"),
-          "patched GUI opts into scoped input with automatic clipboard sync off");
+    Check(patched.ArgumentList.Count(a => a.StartsWith("--keyboard=")) == 1 && patched.ArgumentList.Contains("--keyboard=uhid") && patched.ArgumentList.Contains("--mouse=sdk") &&
+          patched.ArgumentList.Contains("--no-clipboard-autosync") && patched.ArgumentList.Count(a => a.StartsWith("--display-ime-policy=")) == 1 && patched.ArgumentList.Contains("--display-ime-policy=local"),
+          "patched virtual GUI uses UHID keyboard and local IME with mouse and clipboard policy unchanged");
     Check(stock.ArgumentList.Contains("--no-clipboard-autosync") && !stock.ArgumentList.Contains("--display-ime-policy=hide"),
           "stock fallback does not hide Android IME");
+    var adaptiveInput = ScrcpyApplicationLauncher.CreateGuiAppStartInfo(bundledScrcpy, bundledAdb, LaunchCommand.ForAdaptiveAppWindow("fixture-device", "com.android.chrome", "Chrome", (1080,2400,440),1000,1200).Plan, true);
+    Check(adaptiveInput.ArgumentList.Contains("--keyboard=uhid") && adaptiveInput.ArgumentList.Contains("--display-ime-policy=local") && adaptiveInput.ArgumentList.Contains("--flex-display") && adaptiveInput.ArgumentList.Contains("--no-audio"), "adaptive virtual display retains layout, mute default and UHID keyboard");
     var nativeMirror = ScrcpyApplicationLauncher.CreateMirrorStartInfo(Path.Combine(packaged, "scrcpy", "scrcpy.exe"), Path.Combine(packaged, "platform-tools", "adb.exe"), "fixture-device", nativeClipboard:true);
     Check(!nativeMirror.ArgumentList.Contains("--no-clipboard-autosync") && nativeMirror.ArgumentList.Contains("--keyboard=uhid"), "Explicit mirror uses native text with UHID");
     var mirror = ScrcpyApplicationLauncher.CreateMirrorStartInfo(Path.Combine(packaged, "scrcpy", "scrcpy.exe"), Path.Combine(packaged, "platform-tools", "adb.exe"), "fixture-device");
