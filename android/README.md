@@ -6,7 +6,7 @@
 
 使用 JDK 17、Android SDK 35 和 Gradle 8.9。可在本目录运行 `gradle --offline :app:testDebugUnitTest :app:assembleDebug :app:assembleRelease`。Release 默认未配置签名；不要将密钥、设备配置或构建产物提交到仓库。
 
-文字剪贴板由 scrcpy 会话同步；图片使用独立的牛马图片分享通道，不由 scrcpy 同步。Windows 到 Android 的图片接收需在认证会话中启用；Android 10 及以上通过 MediaStore 写入 `Pictures/WEA`，旧版本不新增存储权限。成功接收后轮换最多 10 张仍能确认由本功能写入的图片。Windows 显示「已提交总线」不等于手机已写入；请在手机相册核对。
+文字剪贴板由 scrcpy 会话同步；图片使用独立的牛马图片分享通道，不由 scrcpy 同步。Windows 到 Android 的图片接收需在认证会话中启用；Android 10 及以上通过 MediaStore 写入 `Pictures/WEA`，旧版本不新增存储权限。成功接收后轮换最多 10 张仍能确认由本功能写入的图片。Android Alpha.2 限制单张 PNG 不超过 16 MiB、一边不超过 4096 像素、总像素不超过 1600 万；请配套 Windows Alpha.4 使用。Windows 显示「已提交总线」不等于手机已写入；请在手机相册核对。
 
 Broker 的剪贴板订阅证据关联认证设备、当前连接、精确主题及授权代次；断线、撤权、会话复用或多连接歧义时不提供可用证据。它只是查询时的状态快照，不能证明查询后连接仍在或内容已写入。
 

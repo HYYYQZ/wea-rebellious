@@ -1,11 +1,11 @@
 ﻿[Setup]
 AppId=WEA.Rebellious.Windows
 AppName=进击的牛马
-AppVersion=0.1.0-alpha.3
+AppVersion=0.1.0-alpha.4
 AppPublisher=WEA project contributors
-VersionInfoVersion=0.1.0.3
-VersionInfoTextVersion=0.1.0-alpha.3
-VersionInfoProductTextVersion=0.1.0-alpha.3
+VersionInfoVersion=0.1.0.4
+VersionInfoTextVersion=0.1.0-alpha.4
+VersionInfoProductTextVersion=0.1.0-alpha.4
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 MinVersion=10.0.22000
@@ -17,7 +17,7 @@ DisableProgramGroupPage=yes
 WizardStyle=modern dynamic
 LicenseFile=INSTALL-AGREEMENT.zh-CN.txt
 OutputDir=output
-OutputBaseFilename=WEA-0.1.0-alpha.3-Windows-x64-Setup
+OutputBaseFilename=WEA-0.1.0-alpha.4-Windows-x64-Setup
 Compression=lzma2/max
 SolidCompression=yes
 CloseApplications=no
