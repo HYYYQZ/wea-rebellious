@@ -26,6 +26,8 @@
 
 ## 🚀 快速上手
 
+**第一次使用？** 请先阅读 [新手指引：从安装到日常使用](docs/getting-started.zh-CN.md)，不需要手写 ADB 命令。
+
 1. **安装 Windows 端。** 使用 Windows 11 x64，先准备 [.NET 8 Desktop Runtime x64](https://dotnet.microsoft.com/download/dotnet/8.0)，再从 Releases 下载对应的 EXE 安装器。阅读安装说明后选择目录；默认 `D:\Program Files\WEA`，无 D 盘时回退到系统 Program Files。桌面和开始菜单快捷方式可以分别选择。Windows 包已带 ADB 和所需 scrcpy，不必另装 Android SDK。
 2. **安装手机端。** 在 Android 手机上安装同一发布版本的正式签名 APK，安装后会看到「牛头对马嘴」。Alpha 按全新安装交付，不保证覆盖旧内测 APK。核心功能不要求 Root；不同设备的兼容性仍在扩测。
 3. **连接并配对。** 在手机开发者选项中开启 USB 调试，用能传数据的 USB 线连接。核对电脑可信再授权，随后在 Windows 设备卡选「首次配对」，按两端提示操作。正常使用不需要手填 MQTT 地址或密码。
