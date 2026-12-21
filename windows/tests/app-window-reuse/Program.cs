@@ -49,3 +49,34 @@ try {
 }
 Request(owned,app,"fixture-owned","1",()=>Interlocked.Increment(ref launches));
 Check(launches==6,"closed owned child does not block deliberate reopen");
+
+var mirrorMethod = Assembly.Load("WEA").GetType("Wea.Fluent.ApplicationLaunch", true)!
+    .GetMethod("RunMirrorSlot", BindingFlags.Static | BindingFlags.NonPublic)!;
+void Mirror(Guid id,string transport,string epoch,Action<Action<Process>> launch) =>
+    mirrorMethod.Invoke(null,new object[]{id,transport,epoch,launch});
+var mirrorDevice=Guid.NewGuid(); int mirrors=0;
+using var mirrorStarted=new ManualResetEventSlim(); using var mirrorRelease=new ManualResetEventSlim();
+var pendingMirror=Task.Run(()=>Mirror(mirrorDevice,"fixture-mirror","1",_=>{
+    Interlocked.Increment(ref mirrors); mirrorStarted.Set(); mirrorRelease.Wait(TimeSpan.FromSeconds(10));
+}));
+if(!mirrorStarted.Wait(TimeSpan.FromSeconds(10))) throw new Exception("Mirror did not reserve");
+try {
+    Parallel.For(0,30,_=>Mirror(mirrorDevice,"fixture-mirror","1",_=>Interlocked.Increment(ref mirrors)));
+    Check(mirrors==1,"mirror reservation coalesces concurrent clicks");
+    bool staleRejected=false;
+    try { Mirror(mirrorDevice,"fixture-mirror","2",_=>Interlocked.Increment(ref mirrors)); }
+    catch(TargetInvocationException ex) when(ex.InnerException is InvalidOperationException) {staleRejected=true;}
+    Check(staleRejected && mirrors==1,"stale mirror session cannot duplicate or be reused");
+    Request(mirrorDevice,app,"fixture-mirror","1",()=>Interlocked.Increment(ref mirrors));
+    Mirror(Guid.NewGuid(),"fixture-other","1",_=>Interlocked.Increment(ref mirrors));
+    Check(mirrors==3,"mirror slots isolated from app slots and other devices");
+} finally {mirrorRelease.Set(); await pendingMirror;}
+var mirrorLive=Guid.NewGuid();
+using var mirrorChild=Process.Start(childStart)!;
+try {
+    Mirror(mirrorLive,"fixture-live","1",track=>{track(mirrorChild); mirrors++;});
+    Mirror(mirrorLive,"fixture-live","1",_=>mirrors++);
+    Check(mirrors==4,"existing mirror reused");
+} finally {mirrorChild.StandardInput.WriteLine(); if(!mirrorChild.WaitForExit(5000)) throw new Exception("Mirror child did not exit"); }
+Mirror(mirrorLive,"fixture-live","2",_=>mirrors++);
+Check(mirrors==5,"closed mirror can deliberately reopen");

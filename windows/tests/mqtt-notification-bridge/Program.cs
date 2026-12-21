@@ -79,13 +79,13 @@ if (!string.IsNullOrEmpty(packaged))
     Check(inspectManifest is not null && (bool)inspectManifest.Invoke(null, new object[] { Path.Combine(packaged, "scrcpy-test-manifest.json") })!, "candidate manifest selects patched input launch path");
     var patched = ScrcpyApplicationLauncher.CreateGuiAppStartInfo(bundledScrcpy, bundledAdb, launchCommand.Plan, true);
     var stock = ScrcpyApplicationLauncher.CreateGuiAppStartInfo(bundledScrcpy, bundledAdb, launchCommand.Plan, false);
- var mutedCommand = LaunchCommand.ForAppWindow("fixture-device", "com.android.chrome", "Chrome", forwardAudio:false);
- var muted = ScrcpyApplicationLauncher.CreateGuiAppStartInfo(bundledScrcpy, bundledAdb, mutedCommand.Plan, true, mutedCommand.ForwardAudio);
- Check(launchCommand.ForwardAudio && !patched.ArgumentList.Contains("--no-audio") && !stock.ArgumentList.Contains("--no-audio"),
-    "regular app windows retain audio by default");
- Check(muted.ArgumentList.Count(a => a=="--no-audio")==1 &&
-    muted.ArgumentList.Where(a => a!="--no-audio").SequenceEqual(ScrcpyApplicationLauncher.CreateGuiAppStartInfo(bundledScrcpy, bundledAdb, mutedCommand.Plan, true).ArgumentList),
-    "audio opt-out changes exactly one scrcpy argument");
+ var audioCommand = LaunchCommand.ForAppWindow("fixture-device", "com.android.chrome", "Chrome", forwardAudio:true);
+ var enabled = ScrcpyApplicationLauncher.CreateGuiAppStartInfo(bundledScrcpy, bundledAdb, audioCommand.Plan, true, audioCommand.ForwardAudio);
+ Check(!launchCommand.ForwardAudio && patched.ArgumentList.Count(a => a=="--no-audio")==1 && stock.ArgumentList.Contains("--no-audio"),
+    "regular app windows default to muted");
+ Check(!enabled.ArgumentList.Contains("--no-audio") &&
+    enabled.ArgumentList.SequenceEqual(ScrcpyApplicationLauncher.CreateGuiAppStartInfo(bundledScrcpy, bundledAdb, audioCommand.Plan, true).ArgumentList.Where(a => a!="--no-audio")),
+    "audio opt-in changes exactly one scrcpy argument");
  Check(!LaunchCommand.ForAdaptiveAppWindow("fixture-device", "com.android.chrome", "Chrome",(1080,2400,440),1000,1200,false).ForwardAudio,
     "adaptive launch preserves audio opt-out");
     Check(patched.ArgumentList.Contains("--keyboard=sdk") && patched.ArgumentList.Contains("--mouse=sdk") &&
@@ -98,6 +98,8 @@ if (!string.IsNullOrEmpty(packaged))
     var mirror = ScrcpyApplicationLauncher.CreateMirrorStartInfo(Path.Combine(packaged, "scrcpy", "scrcpy.exe"), Path.Combine(packaged, "platform-tools", "adb.exe"), "fixture-device");
     Check(mirror.ArgumentList.SequenceEqual(new[] { "--serial", "fixture-device", "--display-id=0", "--keyboard=uhid", "--mouse=sdk", "--no-audio", "--no-clipboard-autosync", "--window-title=Phone-Desktop" }) &&
           !mirror.UseShellExecute, "mirror controls only the explicitly selected device main screen without app launch, audio or clipboard");
+    var audibleMirror = ScrcpyApplicationLauncher.CreateMirrorStartInfo(bundledScrcpy,bundledAdb,"fixture-device",forwardAudio:true);
+    Check(audibleMirror.ArgumentList.SequenceEqual(mirror.ArgumentList.Where(a=>a!="--no-audio")),"mirror audio opt-in leaves input and clipboard arguments unchanged");
 }
 refused=false;
 try { ScrcpyApplicationLauncher.StartConfirmedScreenOff("","","fixture-device","","",()=>false); } catch(InvalidOperationException) { refused=true; }

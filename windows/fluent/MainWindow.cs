@@ -297,7 +297,7 @@ namespace Wea.App {
    cardReconnect.Click+=async (_,_)=>await RetryRememberedCardAsync();
    details.Children.Add(cardReconnect);
 
-   deviceCard=new DeviceCardView(deviceSelectionBox,details,()=>ShowPage("应用管理"),ClickCardNotifications,StartCardMirror,ToggleCardScreenOff,openFiles:()=>ShowPage("文件管理"),openNotificationSettings:()=>ShowPage("通知桥接"),styleSettingsWindow:ApplyDarkTitleBar,toggleClipboard:ClickCardClipboard,openClipboardSettings:()=>ShowPage(InputPage),disconnectWireless:DisconnectCardWireless);
+   deviceCard=new DeviceCardView(deviceSelectionBox,details,()=>ShowPage("应用管理"),ClickCardNotifications,StartCardMirror,ToggleCardScreenOff,openFiles:()=>ShowPage("文件管理"),openNotificationSettings:()=>ShowPage("通知桥接"),styleSettingsWindow:ApplyDarkTitleBar,toggleClipboard:ClickCardClipboard,openClipboardSettings:()=>ShowPage(InputPage),disconnectWireless:DisconnectCardWireless,readMirrorAudio:ReadCardMirrorAudio,toggleMirrorAudio:ToggleCardMirrorAudio);
    content.Children.Add(deviceCard);
    FitHomeCard();
    if(!readOnlyDeviceRefresh&&!shellLocked){emptyAdd=Btn("＋ 添加设备");emptyAdd.HorizontalAlignment=HorizontalAlignment.Center;emptyAdd.Margin=new Thickness(0,12,0,0);emptyAdd.Click+=(s,e)=>AddNetwork();System.Windows.Automation.AutomationProperties.SetAutomationId(emptyAdd,"emptyAddDevice");content.Children.Add(emptyAdd);}

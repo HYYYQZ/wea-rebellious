@@ -7,7 +7,7 @@ android {
     namespace "org.wea.companion"
     compileSdk 35
     defaultConfig {
-        applicationId "org.wea.companion"; minSdk 26; targetSdk 35; versionCode 4; versionName providers.fileContents(rootProject.layout.projectDirectory.file("../VERSION")).asText.get().trim(); testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
+        applicationId "org.wea.companion"; minSdk 26; targetSdk 35; versionCode 4; versionName providers.fileContents(rootProject.layout.projectDirectory.file("VERSION")).asText.get().trim(); testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         buildConfigField "boolean", "WEA_REVERSE_CLIPBOARD_PREVIEW", (providers.gradleProperty("weaReverseClipboardPreview").orNull == "true").toString()
         testInstrumentationRunnerArguments += [
             "weaMqttDeviceId": System.getenv("WEA_MQTT_TEST_DEVICE_ID") ?: "",

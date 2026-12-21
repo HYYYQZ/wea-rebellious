@@ -20,7 +20,14 @@ namespace Wea.Fluent {
   internal static bool ImeTestAvailable => false;
 #endif
   internal static void Start(LaunchCommand command) => Start(command,null);
-  internal static void StartMirror(string transport,string epoch,Guid placementDeviceId,Func<bool> canStart,Func<bool> canNavigate,Action<Process> opened=null,Func<bool> reverseSelected=null,bool nativeClipboard=false) {
+  internal static void StartMirror(string transport,string epoch,Guid placementDeviceId,Func<bool> canStart,Func<bool> canNavigate,Action<Process> opened=null,Func<bool> reverseSelected=null,bool nativeClipboard=false,bool forwardAudio=false) {
+   if(placementDeviceId==Guid.Empty||string.IsNullOrWhiteSpace(epoch)||canStart==null||!canStart())
+    throw new InvalidOperationException("Mirror window reuse requires a confirmed target.");
+   RunMirrorSlot(placementDeviceId,transport,epoch,
+    track=>StartNewMirror(transport,epoch,placementDeviceId,canStart,canNavigate,opened,reverseSelected,nativeClipboard,forwardAudio,track));
+  }
+  static void StartNewMirror(string transport,string epoch,Guid placementDeviceId,Func<bool> canStart,
+      Func<bool> canNavigate,Action<Process> opened,Func<bool> reverseSelected,bool nativeClipboard,bool forwardAudio,Action<Process> track) {
    string root=AppContext.BaseDirectory;
    var placement=AppWindowPlacement.CreateMirror(placementDeviceId);
    var nav=AppWindowNavigation.PrepareMirror(transport,epoch,canNavigate);
@@ -32,7 +39,8 @@ namespace Wea.Fluent {
    // A tracker failure can suppress navigation without disabling local window placement.
    if(nav==null && placement!=null) nav=AppWindowNavigation.PreparePlacementOnly();
    try {
-    var child=ScrcpyApplicationLauncher.StartConfirmedMirror(Path.Combine(root,"scrcpy","scrcpy.exe"),Path.Combine(root,"platform-tools","adb.exe"),transport,Path.Combine(root,"scrcpy-test-manifest.json"),Path.Combine(root,"adb-test-manifest.json"),canStart,draftPipe,nativeClipboard);
+    var child=ScrcpyApplicationLauncher.StartConfirmedMirror(Path.Combine(root,"scrcpy","scrcpy.exe"),Path.Combine(root,"platform-tools","adb.exe"),transport,Path.Combine(root,"scrcpy-test-manifest.json"),Path.Combine(root,"adb-test-manifest.json"),canStart,draftPipe,nativeClipboard,forwardAudio);
+    track(child);
     opened?.Invoke(child);
     if(nav==null)child.Dispose();
     else nav.Attach(child,ScrcpyApplicationLauncher.MirrorWindowTitle,placement);
@@ -51,15 +59,26 @@ namespace Wea.Fluent {
     track=>StartNewShortcut(command,canStart,iconPng,canNavigate,transportEpoch,opened,placementDeviceId,track));
   }
 
-  static void RunAppSlot(Guid deviceId,string package,string transport,string epoch,Action<Action<Process>> launch) {
+  static void RunAppSlot(Guid deviceId,string package,string transport,string epoch,Action<Action<Process>> launch) =>
+   RunWindowSlot(deviceId,package,transport,epoch,launch,false);
+
+  // Empty package is reserved for the physical display, never a valid app ID.
+  static void RunMirrorSlot(Guid deviceId,string transport,string epoch,Action<Action<Process>> launch) =>
+   RunWindowSlot(deviceId,"",transport,epoch,launch,true);
+
+  static void RunWindowSlot(Guid deviceId,string package,string transport,string epoch,Action<Action<Process>> launch,bool mirror) {
    var key=(deviceId, package);
    AppSlot slot;
    lock(AppSlots) {
-    if(AppSlots.TryGetValue(key,out var existing) && existing.Transport==transport &&
-       existing.Epoch==epoch && (existing.Process==null || !existing.Process.WaitForExit(0))) {
+    if(AppSlots.TryGetValue(key,out var existing) && (existing.Process==null || !existing.Process.WaitForExit(0))) {
+     bool sameSession=existing.Transport==transport && existing.Epoch==epoch;
      // The first request owns startup, including the time before a native handle exists.
-     if(existing.Process!=null) RestoreAppWindow(existing.Process);
-     return;
+     if(sameSession) {
+      if(existing.Process!=null) RestoreAppWindow(existing.Process);
+      return;
+     }
+     // Do not focus an old transport or launch a second physical display while it is closing.
+     if(mirror) throw new InvalidOperationException("Previous mirror session is still open.");
     }
     slot=new AppSlot(transport,epoch);
     AppSlots[key]=slot;

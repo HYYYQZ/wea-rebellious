@@ -37,11 +37,13 @@ internal sealed class DeviceCardPins
             items.Where(item => !StringComparer.Ordinal.Equals(item, package)).ToArray());
     }
 
-    string MutedFile(Guid identity) => Path.ChangeExtension(FileFor(identity), ".muted-apps.json");
-    string[] LoadMuted(Guid identity) => LoadList(MutedFile(identity), MaxPinFileBytes);
+    // Legacy muted-apps files only stored opt-outs, not explicit opt-ins.
+    // Never interpret an absent legacy entry as consent to forward audio.
+    string AudioFile(Guid identity) => Path.ChangeExtension(FileFor(identity), ".audio-enabled-apps.json");
+    string[] LoadAudio(Guid identity) => LoadList(AudioFile(identity), MaxPinFileBytes);
 
     internal bool IsAudioForwardingEnabled(Guid identity, string package) =>
-        !LoadMuted(identity).Contains(package, StringComparer.Ordinal);
+        LoadAudio(identity).Contains(package, StringComparer.Ordinal);
 
     internal bool ShouldForwardAudio(Guid identity, string package)
     {
@@ -52,10 +54,20 @@ internal sealed class DeviceCardPins
     internal void SetAudioForwarding(Guid identity, string package, bool enabled)
     {
         if (!IsPackage(package)) throw new ArgumentException("Invalid application package.", nameof(package));
-        var items = LoadMuted(identity);
-        if (items.Contains(package, StringComparer.Ordinal) == !enabled) return;
-        SaveList(MutedFile(identity), enabled ? items.Where(item => item != package).ToArray() :
-            items.Append(package).ToArray(), MaxPinFileBytes);
+        var items = LoadAudio(identity);
+        if (items.Contains(package, StringComparer.Ordinal) == enabled) return;
+        SaveList(AudioFile(identity), enabled ? items.Append(package).ToArray() :
+            items.Where(item => item != package).ToArray(), MaxPinFileBytes);
+    }
+
+    const string MirrorAudioMarker = "wea.desktop.mirror";
+    string MirrorAudioFile(Guid identity) => Path.ChangeExtension(FileFor(identity), ".mirror-audio.json");
+    internal bool IsMirrorAudioEnabled(Guid identity) =>
+        LoadList(MirrorAudioFile(identity), 512, 1).Contains(MirrorAudioMarker, StringComparer.Ordinal);
+    internal void SetMirrorAudio(Guid identity, bool enabled)
+    {
+        if (IsMirrorAudioEnabled(identity) == enabled) return;
+        SaveList(MirrorAudioFile(identity), enabled ? new[] { MirrorAudioMarker } : Array.Empty<string>(), 512);
     }
 
     static string[] LoadList(string file, long maxBytes, int? maxItems = null)

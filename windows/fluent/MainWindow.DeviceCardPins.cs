@@ -347,6 +347,25 @@ public partial class MainWindow
         }
     }
 
+    bool? ReadCardMirrorAudio()
+    {
+        var target = GetAuthenticatedCardTarget();
+        if (target == null || !IsPinTargetCurrent(target)) return null;
+        try { return pinStore.IsMirrorAudioEnabled(target.DeviceId); }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or System.Text.Json.JsonException) { return null; }
+    }
+
+    void ToggleCardMirrorAudio()
+    {
+        var target = GetAuthenticatedCardTarget();
+        if (target == null || !IsPinTargetCurrent(target) || ReadCardMirrorAudio() is not bool enabled) return;
+        try { pinStore.SetMirrorAudio(target.DeviceId, !enabled); }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or System.Text.Json.JsonException)
+        {
+            MessageBox.Show(this, "未能保存音频设置。", "WEA", MessageBoxButton.OK, MessageBoxImage.Information);
+        }
+    }
+
     bool cardMirrorStarting;
     System.Diagnostics.Process nativeClipboardMirror;
     async void StartCardMirror()
@@ -367,6 +386,7 @@ public partial class MainWindow
                 }
                 nativeClipboard = nativeClipboardMirror == null && MirrorTextEnabled();
             }
+            bool forwardAudio = ReadCardMirrorAudio() == true;
             long expires = Environment.TickCount64 + 15000;
             await Task.Run(() => Wea.Fluent.ApplicationLaunch.StartMirror(target.Transport, target.Epoch, target.DeviceId, () =>
                 Environment.TickCount64 <= expires && IsConfirmedLaunchTarget(target) &&
@@ -381,7 +401,7 @@ public partial class MainWindow
                             else tracked.Dispose();
                         }
                     ObserveScreenWindow(target,process);
-                }, () => IsPinTargetCurrent(target), nativeClipboard));
+                }, () => IsPinTargetCurrent(target), nativeClipboard, forwardAudio));
         }
         catch (Exception)
         {

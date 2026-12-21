@@ -9,8 +9,8 @@ namespace Wea.Core {
   public bool ImeMode { get; private set; }
   public ScrcpyLaunchPlan Plan { get; private set; }
   public string WindowTitle { get; private set; }
-  internal bool ForwardAudio { get; private set; } = true;
-  public static LaunchCommand ForAppWindow(string transport,string package,string appLabel,bool forwardAudio=true) {
+  internal bool ForwardAudio { get; private set; } = false;
+  public static LaunchCommand ForAppWindow(string transport,string package,string appLabel,bool forwardAudio=false) {
    // Keep Android layout stable when the Windows window is resized.
    var command=new LaunchCommand {
     Transport=transport,Package=package,ForwardAudio=forwardAudio,
@@ -28,7 +28,7 @@ namespace Wea.Core {
    return command;
   }
   internal static LaunchCommand ForAdaptiveAppWindow(string transport,string package,string appLabel,
-      (int Width,int Height,int Dpi) geometry,int desktopWidth,int desktopHeight,bool forwardAudio=true) {
+      (int Width,int Height,int Dpi) geometry,int desktopWidth,int desktopHeight,bool forwardAudio=false) {
    var command=ForAppWindow(transport,package,appLabel,forwardAudio);
    command.Plan=ScrcpyLaunchPlan.CreateAdaptive(transport,package,geometry,desktopWidth,desktopHeight);
    return command;

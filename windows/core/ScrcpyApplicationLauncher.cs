@@ -16,7 +16,7 @@ namespace Wea.Core {
   internal const string PatchedInputVersion="5.0.1-wea-input-r1";
   internal const string PatchedLgplInputVersion="5.0.1-wea-input-lgpl-r1";
 
-  internal static ProcessStartInfo CreateGuiAppStartInfo(string executable,string adbExecutable,ScrcpyLaunchPlan plan,bool patchedInput,bool forwardAudio=true) {
+  internal static ProcessStartInfo CreateGuiAppStartInfo(string executable,string adbExecutable,ScrcpyLaunchPlan plan,bool patchedInput,bool forwardAudio=false) {
    var start=CreateStartInfo(executable,adbExecutable,plan);
    if(!forwardAudio) start.ArgumentList.Add("--no-audio");
    // Ordinary windows never observe or synchronize the Windows/Android
@@ -80,19 +80,20 @@ namespace Wea.Core {
   public static bool VerifyScrcpyPackage(string directory, string manifestPath) =>
    VerifyScrcpyPackageCore(directory,manifestPath,"scrcpy",false);
   internal const string MirrorWindowTitle="Phone-Desktop";
-  public static ProcessStartInfo CreateMirrorStartInfo(string executable,string adbExecutable,string transport,bool nativeClipboard=false) {
+  public static ProcessStartInfo CreateMirrorStartInfo(string executable,string adbExecutable,string transport,bool nativeClipboard=false,bool forwardAudio=false) {
    if(String.IsNullOrWhiteSpace(transport) || !System.Text.RegularExpressions.Regex.IsMatch(transport,@"\A[A-Za-z0-9][A-Za-z0-9._:%\-\[\]]{0,254}\z"))
     throw new ArgumentException("An explicitly selected ADB transport is required.");
    var start=CreateBaseStartInfo(executable,adbExecutable);
-   foreach(var argument in new[] {"--serial",transport,"--display-id=0","--keyboard=uhid","--mouse=sdk","--no-audio","--window-title="+MirrorWindowTitle})
+   foreach(var argument in new[] {"--serial",transport,"--display-id=0","--keyboard=uhid","--mouse=sdk","--window-title="+MirrorWindowTitle})
     start.ArgumentList.Add(argument);
+   if(!forwardAudio) start.ArgumentList.Insert(start.ArgumentList.Count-1,"--no-audio");
    if(!nativeClipboard) start.ArgumentList.Insert(start.ArgumentList.Count-1,"--no-clipboard-autosync");
    return start;
   }
-  public static Process StartConfirmedMirror(string executable,string adbExecutable,string transport,string scrcpyManifest,string adbManifest,Func<bool> canStart,string draftPipe=null,bool nativeClipboard=false) {
+  public static Process StartConfirmedMirror(string executable,string adbExecutable,string transport,string scrcpyManifest,string adbManifest,Func<bool> canStart,string draftPipe=null,bool nativeClipboard=false,bool forwardAudio=false) {
    if(canStart==null||!canStart())throw new InvalidOperationException("Mirror requires an explicit click for the confirmed device.");
    return StartCheckedRuntime(executable,adbExecutable,transport,false,scrcpyManifest,adbManifest,canStart,
-    ()=>WithLocalDraft(CreateMirrorStartInfo(executable,adbExecutable,transport,nativeClipboard && DeclaresNativeTextClipboard(scrcpyManifest)),scrcpyManifest,draftPipe));
+    ()=>WithLocalDraft(CreateMirrorStartInfo(executable,adbExecutable,transport,nativeClipboard && DeclaresNativeTextClipboard(scrcpyManifest),forwardAudio),scrcpyManifest,draftPipe));
   }
   internal static ProcessStartInfo CreateScreenOffStartInfo(string executable,string adbExecutable,string transport) {
    if(String.IsNullOrWhiteSpace(transport)||!System.Text.RegularExpressions.Regex.IsMatch(transport,@"\A[A-Za-z0-9][A-Za-z0-9._:%\-\[\]]{0,254}\z"))
