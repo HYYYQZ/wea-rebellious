@@ -27,6 +27,8 @@ public partial class MainWindow
     private Action<string> clipboardAutoFeedback;
     private bool clipboardAutoStarting;
     private long clipboardAutoRevision;
+    private long lastClipboardLimitNotice;
+    private const string ClipboardLimitHint = "\u56FE\u7247\u8D85\u9650\uFF1A\u6700\u5927 16 MiB\uFF0C\u5BBD\u9AD8\u5404 4096\uFF0C\u603B\u50CF\u7D20 1600 \u4E07\u3002\u672C\u6B21\u5DF2\u8DF3\u8FC7\uFF0C\u5171\u4EAB\u4FDD\u6301\u5F00\u542F\u3002";
 
     private bool cardClipboardStarting;
     private CardNotificationTarget cardClipboardFeedbackTarget;
@@ -211,7 +213,24 @@ public partial class MainWindow
                 var hwnd = GetClipboardOwner();
                 if (hwnd != IntPtr.Zero) { GetWindowThreadProcessId(hwnd, out var pid); if (pid == Environment.ProcessId) owner = "WEA"; else try { using var process = Process.GetProcessById((int)pid); owner = process.ProcessName; } catch { } }
                 return ClipboardAutoMetadataPolicy.Inspect(Clipboard.ContainsData("ExcludeClipboardContentFromMonitorProcessing"), Clipboard.ContainsData("CanIncludeInClipboardHistory"), Clipboard.ContainsData("CanUploadToCloudClipboard"), owner);
-            }, () => ReadClipboardPayload(out png), GetClipboardSequenceNumber, async (bytes, token) =>
+            }, () =>
+            {
+                try { return ReadClipboardPayload(out png); }
+                catch (ClipboardImageLimitException)
+                {
+                    if (revision == clipboardAutoRevision && ClipboardAutoCurrent() && GetClipboardSequenceNumber() == sequence)
+                    {
+                        clipboardAutoFeedback?.Invoke(ClipboardLimitHint);
+                        long now = Environment.TickCount64;
+                        if (lastClipboardLimitNotice == 0 || now - lastClipboardLimitNotice >= 5000)
+                        {
+                            lastClipboardLimitNotice = now;
+                            try { trayIcon?.ShowBalloonTip(3000, "\u526A\u8D34\u677F", ClipboardLimitHint, System.Windows.Forms.ToolTipIcon.Info); } catch { }
+                        }
+                    }
+                    throw; // ClipboardAutoGate skips this item; it preserves enablement.
+                }
+            }, GetClipboardSequenceNumber, async (bytes, token) =>
             {
                 if (!ClipboardAutoCurrent() || await session.ClipboardSubscriberConnectionAsync(target.DeviceId) != peer || GetClipboardSequenceNumber() != sequence) return;
                 bool matched = await session.SendClipboardAsync(target.DeviceId, target.Transport, png, bytes, () => ClipboardAutoCurrent() && revision == clipboardAutoRevision && GetClipboardSequenceNumber() == sequence, token,

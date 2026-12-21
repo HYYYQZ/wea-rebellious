@@ -448,6 +448,14 @@ public sealed class LoopbackMqttBrokerHost : IAsyncDisposable
                     return;
                 }
 
+                if (message.Topic.StartsWith("wea/clipboard/", StringComparison.Ordinal) &&
+                    message.Topic.EndsWith("/to-device/png", StringComparison.Ordinal) &&
+                    message.PayloadSegment.Count > MqttBusinessBusConnection.MaximumClipboardPngBytes)
+                {
+                    args.ProcessPublish = false;
+                    args.Response.ReasonCode = MqttPubAckReasonCode.QuotaExceeded;
+                    return;
+                }
                 var properties = args.ApplicationMessage.UserProperties ??= new List<MqttUserProperty>();
                 properties.RemoveAll(property => property.Name == MqttBusSourceIdentity.PropertyName);
                 properties.Add(new MqttUserProperty(MqttBusSourceIdentity.PropertyName, sourceDeviceId));
@@ -719,6 +727,7 @@ internal sealed class MqttBusMessageDeduplicator
 public sealed class MqttBusinessBusConnection : IAsyncDisposable
 {
     private const int MaximumPayloadBytes = 1024 * 1024;
+    internal const int MaximumClipboardPngBytes = 16 * 1024 * 1024;
     private static readonly TimeSpan MaximumMessageLifetime = TimeSpan.FromMinutes(2);
     private static readonly TimeSpan ClockSkewTolerance = TimeSpan.FromSeconds(5);
     private const string MessageIdProperty = "wea-message-id";
@@ -897,7 +906,8 @@ public sealed class MqttBusinessBusConnection : IAsyncDisposable
 
     public async Task<bool> PublishClipboardNowAsync(string topic, ReadOnlyMemory<byte> payload, Func<bool> current, CancellationToken cancellationToken = default)
     {
-        if (!topic.StartsWith("wea/clipboard/", StringComparison.Ordinal) || payload.Length is <= 0 or > MaximumPayloadBytes) throw new ArgumentException("Invalid clipboard message.");
+                int maximum = topic.EndsWith("/to-device/png", StringComparison.Ordinal) ? MaximumClipboardPngBytes : MaximumPayloadBytes;
+        if (!topic.StartsWith("wea/clipboard/", StringComparison.Ordinal) || payload.Length <= 0 || payload.Length > maximum) throw new ArgumentException("Invalid clipboard message.");
         ArgumentNullException.ThrowIfNull(current);
         if (!client.IsConnected || !current()) throw new InvalidOperationException("Clipboard session is not current.");
         var deadline = DateTimeOffset.UtcNow.AddSeconds(15);

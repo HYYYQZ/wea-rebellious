@@ -18,7 +18,7 @@ namespace Wea.Core {
 
   internal static ProcessStartInfo CreateGuiAppStartInfo(string executable,string adbExecutable,ScrcpyLaunchPlan plan,bool patchedInput,bool forwardAudio=false) {
    var start=CreateStartInfo(executable,adbExecutable,plan);
-   if(!forwardAudio) start.ArgumentList.Add("--no-audio");
+   start.ArgumentList.Add("--no-audio"); // Device audio uses a separate, explicitly owned process.
    // Ordinary windows never observe or synchronize the Windows/Android
    // clipboard automatically. Direct typing uses Android's physical keyboard.
    // Local Draft remains a separate, explicit session paste path.
@@ -86,7 +86,7 @@ namespace Wea.Core {
    var start=CreateBaseStartInfo(executable,adbExecutable);
    foreach(var argument in new[] {"--serial",transport,"--display-id=0","--keyboard=uhid","--mouse=sdk","--window-title="+MirrorWindowTitle})
     start.ArgumentList.Add(argument);
-   if(!forwardAudio) start.ArgumentList.Insert(start.ArgumentList.Count-1,"--no-audio");
+   start.ArgumentList.Insert(start.ArgumentList.Count-1,"--no-audio");
    if(!nativeClipboard) start.ArgumentList.Insert(start.ArgumentList.Count-1,"--no-clipboard-autosync");
    return start;
   }
@@ -94,6 +94,21 @@ namespace Wea.Core {
    if(canStart==null||!canStart())throw new InvalidOperationException("Mirror requires an explicit click for the confirmed device.");
    return StartCheckedRuntime(executable,adbExecutable,transport,false,scrcpyManifest,adbManifest,canStart,
     ()=>WithLocalDraft(CreateMirrorStartInfo(executable,adbExecutable,transport,nativeClipboard && DeclaresNativeTextClipboard(scrcpyManifest),forwardAudio),scrcpyManifest,draftPipe));
+  }
+  internal static ProcessStartInfo CreateDeviceAudioStartInfo(string executable,string adbExecutable,string transport) {
+   if(String.IsNullOrWhiteSpace(transport)||!System.Text.RegularExpressions.Regex.IsMatch(transport,@"\A[A-Za-z0-9][A-Za-z0-9._:%\-\[\]]{0,254}\z"))
+    throw new ArgumentException("An explicitly selected ADB transport is required.");
+   var start=CreateBaseStartInfo(executable,adbExecutable);
+   foreach(var argument in new[] {"--serial",transport,"--no-window","--no-video","--no-control",
+       "--audio-source=output","--require-audio","--no-clipboard-autosync"})
+    start.ArgumentList.Add(argument);
+   return start;
+  }
+  internal static Process StartConfirmedDeviceAudio(string executable,string adbExecutable,string transport,
+      string scrcpyManifest,string adbManifest,Func<bool> authorize) {
+   if(authorize==null||!authorize())throw new InvalidOperationException("Device audio requires a current authorized target.");
+   return StartCheckedRuntime(executable,adbExecutable,transport,false,scrcpyManifest,adbManifest,authorize,
+    ()=>CreateDeviceAudioStartInfo(executable,adbExecutable,transport));
   }
   internal static ProcessStartInfo CreateScreenOffStartInfo(string executable,string adbExecutable,string transport) {
    if(String.IsNullOrWhiteSpace(transport)||!System.Text.RegularExpressions.Regex.IsMatch(transport,@"\A[A-Za-z0-9][A-Za-z0-9._:%\-\[\]]{0,254}\z"))

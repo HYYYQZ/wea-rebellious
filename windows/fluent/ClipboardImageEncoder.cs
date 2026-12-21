@@ -8,9 +8,11 @@ using System.Windows.Media.Imaging;
 
 namespace Wea.App;
 
+internal sealed class ClipboardImageLimitException : InvalidOperationException { }
+
 internal static class ClipboardImageEncoder
 {
-    private const int Limit = 1048576;
+    internal const int Limit = 16 * 1024 * 1024;
     private const uint CfDib = 8;
 
     public static bool HasImage() => System.Windows.Clipboard.ContainsData("PNG") || System.Windows.Clipboard.ContainsImage();
@@ -30,7 +32,7 @@ internal static class ClipboardImageEncoder
                 int count;
                 while ((count = stream.Read(block, 0, block.Length)) > 0)
                 {
-                    if (bounded.Length + count > Limit) throw new InvalidOperationException("Clipboard PNG is too large.");
+                    if (bounded.Length + count > Limit) throw new ClipboardImageLimitException();
                     bounded.Write(block, 0, count);
                 }
                 return ValidateForSequence(bounded.ToArray(), sequence);
@@ -56,7 +58,8 @@ internal static class ClipboardImageEncoder
 
     internal static byte[] ValidatePng(byte[] bytes)
     {
-        if (bytes.Length < 24 || bytes.Length > Limit ||
+        if (bytes.Length > Limit) throw new ClipboardImageLimitException();
+        if (bytes.Length < 24 ||
             !bytes.AsSpan(0, 8).SequenceEqual(new byte[] {137,80,78,71,13,10,26,10}) ||
             !bytes.AsSpan(12, 4).SequenceEqual("IHDR"u8))
             throw new InvalidOperationException("Invalid clipboard PNG.");
@@ -112,14 +115,14 @@ internal static class ClipboardImageEncoder
         encoder.Frames.Add(BitmapFrame.Create(image));
         using var output = new MemoryStream();
         encoder.Save(output);
-        if (output.Length > Limit) throw new InvalidOperationException("Clipboard PNG is too large.");
+        if (output.Length > Limit) throw new ClipboardImageLimitException();
         return output.ToArray();
     }
 
     private static void CheckDimensions(uint width, uint height)
     {
-        if (width == 0 || height == 0 || width > 4096 || height > 4096 || (ulong)width * height > 4000000)
-            throw new InvalidOperationException("Clipboard image dimensions are out of bounds.");
+        if (width == 0 || height == 0 || width > 4096 || height > 4096 || (ulong)width * height > 16000000)
+            throw new ClipboardImageLimitException();
     }
 
     private static byte[] ReadDibHeader(uint sequence)

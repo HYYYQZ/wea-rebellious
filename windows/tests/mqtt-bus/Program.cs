@@ -545,6 +545,20 @@ static class Program
         bool hasSubscriber = await connection.PublishClipboardNowAsync(topic, Encoding.UTF8.GetBytes("WEA-CLIP-TEXT-1\nfixture"), () => true);
         var direct = await directReceived.Task.WaitAsync(TimeSpan.FromSeconds(5));
         Check(hasSubscriber && Encoding.UTF8.GetString(direct.PayloadSegment.AsSpan()) == "WEA-CLIP-TEXT-1\nfixture", "direct clipboard publish reaches authorized phone without managed queue");
+        string pngTopic = $"wea/clipboard/{id:D}/to-device/png";
+        var pngSub = await phone.SubscribeAsync(new MqttClientSubscribeOptionsBuilder().WithTopicFilter(pngTopic, MqttQualityOfServiceLevel.AtLeastOnce).Build());
+        Check(pngSub.Items.Single().ResultCode == MqttClientSubscribeResultCode.GrantedQoS1, "PNG subscriber granted");
+        var pngReceived = new TaskCompletionSource<MqttApplicationMessage>(TaskCreationOptions.RunContinuationsAsynchronously);
+        phone.ApplicationMessageReceivedAsync += args => { if (args.ApplicationMessage.Topic == pngTopic) pngReceived.TrySetResult(args.ApplicationMessage); return Task.CompletedTask; };
+        byte[] large = new byte[16 * 1024 * 1024]; new Random(12345).NextBytes(large);
+        bool pngMatched = await connection.PublishClipboardNowAsync(pngTopic, large, () => true);
+        var largeMessage = await pngReceived.Task.WaitAsync(TimeSpan.FromSeconds(15));
+        Check(pngMatched && largeMessage.PayloadSegment.AsSpan().SequenceEqual(large), "16 MiB authenticated PNG topic payload traverses broker intact");
+        bool pngOversize = false, textOversize = false, genericOversize = false;
+        try { await connection.PublishClipboardNowAsync(pngTopic, new byte[large.Length + 1], () => true); } catch (ArgumentException) { pngOversize = true; }
+        try { await connection.PublishClipboardNowAsync(topic, new byte[1024 * 1024 + 1], () => true); } catch (ArgumentException) { textOversize = true; }
+        try { await connection.PublishAsync($"wea/devices/{id:D}/commands", new byte[1024 * 1024 + 1]); } catch (ArgumentOutOfRangeException) { genericOversize = true; }
+        Check(pngOversize && textOversize && genericOversize, "PNG ceiling and original text/general message bounds");
         bool deniedCurrent = false;
         try { await connection.PublishClipboardNowAsync(topic, new byte[] { 1 }, () => false); } catch (InvalidOperationException) { deniedCurrent = true; }
         Check(deniedCurrent, "direct clipboard publish rejects a changed selection before sending");

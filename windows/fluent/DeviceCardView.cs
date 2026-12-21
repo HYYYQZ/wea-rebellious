@@ -74,6 +74,7 @@ namespace Wea.App
         readonly System.Windows.Shapes.Path notificationGlyph;
         readonly Button notification, mirror, moon, clipboard, wirelessDisconnect, audio;
         readonly Func<bool?> readDeviceAudio;
+        string deviceAudioFeedback;
         readonly StackPanel setupPanel;
         Window deviceSettingsWindow;
         bool revealSettingsWhenLoaded;
@@ -505,6 +506,12 @@ namespace Wea.App
             return badge;
         }
 
+        internal void SetDeviceAudioFeedback(string feedback)
+        {
+            if (deviceAudioFeedback == feedback) return;
+            deviceAudioFeedback = feedback;
+            RefreshDeviceAudio();
+        }
         internal void RefreshDeviceAudio()
         {
             var enabled = readDeviceAudio?.Invoke();
@@ -512,7 +519,8 @@ namespace Wea.App
             ((System.Windows.Shapes.Path)audio.Content).Stroke = enabled == true && audio.IsEnabled ? Accent : Color("#858585");
             var name = "\u97F3\u9891\u8F6C\u53D1" + (enabled == true ? "\uFF0C\u5DF2\u5F00\u542F" : "\uFF0C\u5DF2\u5173\u95ED");
             var tip = !audio.IsEnabled ? "\u8BF7\u5148\u8FDE\u63A5\u5DF2\u914D\u5BF9\u8BBE\u5907" :
-                name + "\n\u540C\u4E00\u8BBE\u5907\u5171\u7528\uFF0C\u5173\u95ED\u5168\u90E8\u7A97\u53E3\u540E\u751F\u6548\u3002";
+                name + "\n\u72EC\u7ACB\u97F3\u9891\u8F6C\u53D1\uFF0C\u5B9E\u65F6\u542F\u505C\uFF1B\u6700\u540E\u4E00\u4E2A\u7A97\u53E3\u5173\u95ED\u540E\u7ED3\u675F\u3002";
+            if (!string.IsNullOrEmpty(deviceAudioFeedback)) tip += "\n" + deviceAudioFeedback;
             audio.ToolTip = tip;
             AutomationProperties.SetName(audio, name);
             AutomationProperties.SetHelpText(audio, tip);

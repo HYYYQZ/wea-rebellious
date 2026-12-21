@@ -87,9 +87,9 @@ if (!string.IsNullOrEmpty(packaged))
     followerArgs.Count(a=>a=="--no-audio")==1, "session gate mutes follower without changing original preference or launch plan");
  Check(!launchCommand.ForwardAudio && patched.ArgumentList.Count(a => a=="--no-audio")==1 && stock.ArgumentList.Contains("--no-audio"),
     "regular app windows default to muted");
- Check(!enabled.ArgumentList.Contains("--no-audio") &&
-    enabled.ArgumentList.SequenceEqual(ScrcpyApplicationLauncher.CreateGuiAppStartInfo(bundledScrcpy, bundledAdb, audioCommand.Plan, true).ArgumentList.Where(a => a!="--no-audio")),
-    "audio opt-in changes exactly one scrcpy argument");
+ Check(enabled.ArgumentList.Contains("--no-audio") &&
+    enabled.ArgumentList.SequenceEqual(ScrcpyApplicationLauncher.CreateGuiAppStartInfo(bundledScrcpy, bundledAdb, audioCommand.Plan, true).ArgumentList),
+    "visual app always muted even with audio opt-in");
  Check(!LaunchCommand.ForAdaptiveAppWindow("fixture-device", "com.android.chrome", "Chrome",(1080,2400,440),1000,1200,false).ForwardAudio,
     "adaptive launch preserves audio opt-out");
     Check(patched.ArgumentList.Count(a => a.StartsWith("--keyboard=")) == 1 && patched.ArgumentList.Contains("--keyboard=uhid") && patched.ArgumentList.Contains("--mouse=sdk") &&
@@ -105,7 +105,11 @@ if (!string.IsNullOrEmpty(packaged))
     Check(mirror.ArgumentList.SequenceEqual(new[] { "--serial", "fixture-device", "--display-id=0", "--keyboard=uhid", "--mouse=sdk", "--no-audio", "--no-clipboard-autosync", "--window-title=Phone-Desktop" }) &&
           !mirror.UseShellExecute, "mirror controls only the explicitly selected device main screen without app launch, audio or clipboard");
     var audibleMirror = ScrcpyApplicationLauncher.CreateMirrorStartInfo(bundledScrcpy,bundledAdb,"fixture-device",forwardAudio:true);
-    Check(audibleMirror.ArgumentList.SequenceEqual(mirror.ArgumentList.Where(a=>a!="--no-audio")),"mirror audio opt-in leaves input and clipboard arguments unchanged");
+    Check(audibleMirror.ArgumentList.SequenceEqual(mirror.ArgumentList),"visual mirror always muted even with audio opt-in");
+    var audioOnly = ScrcpyApplicationLauncher.CreateDeviceAudioStartInfo(bundledScrcpy,bundledAdb,"fixture-device");
+    Check(audioOnly.ArgumentList.SequenceEqual(new[]{"--serial","fixture-device","--no-window","--no-video","--no-control","--audio-source=output","--require-audio","--no-clipboard-autosync"})
+        && audioOnly.CreateNoWindow && !audioOnly.UseShellExecute && audioOnly.Environment["ADB"]==bundledAdb,
+        "audio helper owns a single selected device, no screen/control/clipboard, no visible window");
 }
 refused=false;
 try { ScrcpyApplicationLauncher.StartConfirmedScreenOff("","","fixture-device","","",()=>false); } catch(InvalidOperationException) { refused=true; }

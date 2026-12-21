@@ -31,6 +31,21 @@ static class ClipboardImageProbe
         CheckProduct(new byte[] {0,0,255,0,0,255,0,0}, dibV5_24, new byte[] {0,0,255,255,0,255,0,255}, true);
         CheckProduct(new byte[8], dib, new byte[8], true);
         Console.WriteLine("PASS: measured 24-bit DIB case with V5 present; real 32-bit transparent path unchanged");
+        var uhd = BitmapSource.Create(3840,2160,96,96,PixelFormats.Bgr32,null,new byte[3840*2160*4],3840*4);
+        var uhdBytes = Wea.App.ClipboardImageEncoder.EncodeBitmap(uhd,null);
+        Wea.App.ClipboardImageEncoder.ValidatePng(uhdBytes);
+        var noisy = new byte[1920*1080*4]; new Random(12345).NextBytes(noisy);
+        var noisyBytes = Wea.App.ClipboardImageEncoder.EncodeBitmap(BitmapSource.Create(1920,1080,96,96,PixelFormats.Bgr32,null,noisy,1920*4),null);
+        if (noisyBytes.Length <= 1024*1024 || noisyBytes.Length > Wea.App.ClipboardImageEncoder.Limit) throw new InvalidOperationException("Expected PNG above old size ceiling");
+        Wea.App.ClipboardImageEncoder.ValidatePng(noisyBytes);
+        bool overBytes = false, overPixels = false;
+        try { Wea.App.ClipboardImageEncoder.ValidatePng(new byte[16*1024*1024+1]); } catch (Wea.App.ClipboardImageLimitException) { overBytes = true; }
+        var header = (byte[])untouched.Clone();
+        System.Buffers.Binary.BinaryPrimitives.WriteUInt32BigEndian(header.AsSpan(16,4),4096);
+        System.Buffers.Binary.BinaryPrimitives.WriteUInt32BigEndian(header.AsSpan(20,4),4096);
+        try { Wea.App.ClipboardImageEncoder.ValidatePng(header); } catch (Wea.App.ClipboardImageLimitException) { overPixels = true; }
+        if (!overBytes || !overPixels) throw new InvalidOperationException("Expected typed limit failures");
+        Console.WriteLine("PASS: UHD and >1 MiB PNG, typed byte and pixel limit rejections");
         return 0;
     }
 

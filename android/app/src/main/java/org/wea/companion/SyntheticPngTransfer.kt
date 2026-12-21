@@ -5,9 +5,10 @@ import java.util.UUID
 import java.util.zip.CRC32
 
 internal object PngBounds {
+    // Byte and pixel bounds match the Windows PNG encoder; other MQTT messages keep their original limits.
     private val signature = byteArrayOf(-119, 80, 78, 71, 13, 10, 26, 10)
     fun valid(bytes: ByteArray): Boolean {
-        if (bytes.size !in 45..1_048_576 || !bytes.copyOfRange(0, 8).contentEquals(signature)) return false
+        if (bytes.size !in 45..16_777_216 || !bytes.copyOfRange(0, 8).contentEquals(signature)) return false
         fun number(offset: Int): Long = (0..3).fold(0L) { value, index -> (value shl 8) or (bytes[offset + index].toLong() and 255) }
         var offset = 8
         var header = false
@@ -22,7 +23,7 @@ internal object PngBounds {
             if (!header) {
                 if (type != "IHDR" || count != 13) return false
                 val width = number(offset + 8); val height = number(offset + 12)
-                if (width !in 1..4096 || height !in 1..4096 || width * height > 4_000_000) return false
+                if (width !in 1..4096 || height !in 1..4096 || width * height > 16_000_000) return false
                 header = true
             } else if (type == "IHDR") return false
             if (type == "IDAT") data = true

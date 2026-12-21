@@ -14,7 +14,30 @@ class SyntheticPngTransferTest {
         assertTrue(PngBounds.valid(png))
         assertFalse(PngBounds.valid(png.copyOfRange(0, png.size - 1)))
         assertFalse(PngBounds.valid(png.copyOf().also { it[15] = 0 }))
-        assertFalse(PngBounds.valid(ByteArray(1_048_577)))
+        assertFalse(PngBounds.valid(ByteArray(16_777_217)))
+        // Valid PNG with an ancillary chunk creates an exact serialized-size boundary.
+        val pngLimit = 16_777_216
+        fun padded(size: Int): ByteArray {
+            val padding = ByteArray(size - png.size - 12)
+            val type = "weAt".toByteArray(Charsets.US_ASCII)
+            val crc = java.util.zip.CRC32().apply { update(type); update(padding) }.value
+            val chunk = java.nio.ByteBuffer.allocate(padding.size + 12).putInt(padding.size).put(type).put(padding).putInt(crc.toInt()).array()
+            return png.copyOfRange(0, png.size - 12) + chunk + png.copyOfRange(png.size - 12, png.size)
+        }
+        assertTrue(PngBounds.valid(padded(1_048_577)))
+        assertTrue(PngBounds.valid(padded(pngLimit)))
+        assertFalse(PngBounds.valid(padded(pngLimit + 1)))
+        fun dimensions(w: Int, h: Int): ByteArray {
+            val copy = png.copyOf()
+            java.nio.ByteBuffer.wrap(copy, 16, 8).putInt(w).putInt(h)
+            val crc = java.util.zip.CRC32().apply { update(copy, 12, 17) }.value
+            java.nio.ByteBuffer.wrap(copy,29,4).putInt(crc.toInt())
+            return copy
+        }
+        assertTrue(PngBounds.valid(dimensions(3840,2160)))
+        assertTrue(PngBounds.valid(dimensions(4000,4000)))
+        assertFalse(PngBounds.valid(dimensions(4096,4096)))
+        assertFalse(PngBounds.valid(dimensions(4097,1)))
     }
 
     @Test fun pendingRecordIsDeletedOnWritePublishOrSessionFailure() {

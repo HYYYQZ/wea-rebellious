@@ -339,7 +339,7 @@ public partial class MainWindow
     {
         var target = GetAuthenticatedCardTarget();
         if (target == null || !IsPinTargetCurrent(target) || ReadCardDeviceAudio() is not bool enabled) return;
-        try { pinStore.SetMirrorAudio(target.DeviceId, !enabled); deviceCard?.RefreshDeviceAudio(); }
+        try { pinStore.SetMirrorAudio(target.DeviceId, !enabled); audioAttempted=null; deviceCard?.RefreshDeviceAudio(); KickDeviceAudio(); }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or System.Text.Json.JsonException)
         {
             MessageBox.Show(this, "未能保存音频设置。", "WEA", MessageBoxButton.OK, MessageBoxImage.Information);

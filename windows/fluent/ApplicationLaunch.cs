@@ -80,30 +80,15 @@ namespace Wea.Fluent {
      // Do not focus an old transport or launch a second physical display while it is closing.
      if(mirror) throw new InvalidOperationException("Previous mirror session is still open.");
     }
-    // scrcpy output capture is device-wide, not tied to a virtual display.
-    // Include pending starts and displaced transport/epoch slots until their exact
-    // process exits. A device gets one first-window decision per group of windows.
-    foreach(var previous in System.Linq.Enumerable.ToArray(AudioWindowSlots))
-     if(previous.Process!=null && previous.Process.WaitForExit(0)) AudioWindowSlots.Remove(previous);
-    bool first=!System.Linq.Enumerable.Any(AudioWindowSlots,s=>s.DeviceId==deviceId);
+    // Only the visual window is reserved here. Device-wide audio is separately owned by MainWindow.
     slot=new AppSlot(deviceId,transport,epoch);
     AppSlots[key]=slot;
-    AudioWindowSlots.Add(slot);
-    slot.ForwardAudio=first && requestedAudio;
    }
-   bool childStarted=false;
-   try {
-    launch(slot.ForwardAudio,child=>{
-     childStarted=true;
-     TrackAppWindow(key,slot,child);
-    });
+   try { launch(false,child=>TrackAppWindow(key,slot,child));
    } catch {
     lock(AppSlots) {
      if(slot.Process==null && AppSlots.TryGetValue(key,out var current) && ReferenceEquals(current,slot))
       AppSlots.Remove(key);
-     // If the native child is already started but tracking failed, do not hand
-     // out another audio channel based on an unverified process exit.
-     if(!childStarted) AudioWindowSlots.Remove(slot);
     }
     throw;
    }
@@ -113,11 +98,8 @@ namespace Wea.Fluent {
    internal readonly Guid DeviceId=deviceId;
    internal readonly string Transport=transport, Epoch=epoch;
    internal Process Process;
-   internal bool ForwardAudio;
   }
   static readonly System.Collections.Generic.Dictionary<(Guid DeviceId,string Package),AppSlot> AppSlots=new();
-  // Guarded by the same lock as AppSlots, including the period before Process.Start.
-  static readonly System.Collections.Generic.HashSet<AppSlot> AudioWindowSlots=new();
   static void TrackAppWindow((Guid DeviceId,string Package) key,AppSlot slot,Process child) {
    var process=Process.GetProcessById(child.Id);
    try {
@@ -128,7 +110,6 @@ namespace Wea.Fluent {
     process.Exited+=(_,_)=>{
      lock(AppSlots) {
       if(AppSlots.TryGetValue(key,out var current) && ReferenceEquals(current,slot)) AppSlots.Remove(key);
-      AudioWindowSlots.Remove(slot);
       slot.Process=null;
       process.Dispose();
      }
@@ -216,6 +197,12 @@ namespace Wea.Fluent {
   }
   [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr window,out uint pid);
 
+  internal static Process StartDeviceAudio(string transport,Func<bool> authorize) {
+   string root=AppContext.BaseDirectory;
+   return ScrcpyApplicationLauncher.StartConfirmedDeviceAudio(Path.Combine(root,"scrcpy","scrcpy.exe"),
+    Path.Combine(root,"platform-tools","adb.exe"),transport,Path.Combine(root,"scrcpy-test-manifest.json"),
+    Path.Combine(root,"adb-test-manifest.json"),authorize);
+  }
   internal static Process StartScreenOff(string transport,Func<bool> authorize) {
    string root=AppContext.BaseDirectory;
    return ScrcpyApplicationLauncher.StartConfirmedScreenOff(Path.Combine(root,"scrcpy","scrcpy.exe"),

@@ -45,12 +45,14 @@ public partial class MainWindow
         try
         {
             held = Process.GetProcessById(opened.Id);
+            _ = held.SafeHandle;
             if (held.StartTime != opened.StartTime || Dispatcher.HasShutdownStarted) return;
             var registered = held;
             _ = Dispatcher.BeginInvoke(new Action(() =>
             {
                 if (exiting) { registered.Dispose(); return; }
                 screenWindows.Add(new ScreenWindow(target, registered));
+                KickDeviceAudio();
                 screenOffTimer ??= new DispatcherTimer(DispatcherPriority.Background)
                     { Interval = TimeSpan.FromSeconds(2) };
                 if (!screenOffTimer.IsEnabled)

@@ -86,34 +86,43 @@ void AudioApp(Guid id,string package,string epoch,bool requested,Action<bool,Act
 void AudioMirror(Guid id,string epoch,bool requested,Action<bool,Action<Process>> launch) =>
     mirrorMethod.Invoke(null,new object[]{id,"test-device",epoch,requested,launch});
 var group=Guid.NewGuid();
+var assembly=Assembly.Load("WEA");
+var audioType=assembly.GetType("Wea.App.DeviceAudioProcess",true)!;
+object NewGate()=>Activator.CreateInstance(audioType,nonPublic:true)!;
+bool Install(object gate,Process p)=>(bool)audioType.GetMethod("Install",BindingFlags.Instance|BindingFlags.NonPublic)!.Invoke(gate,new object[]{p})!;
+bool Running(object gate)=>(bool)audioType.GetProperty("HasProcess",BindingFlags.Instance|BindingFlags.NonPublic)!.GetValue(gate)!;
+bool Stop(object gate)=>(bool)audioType.GetMethod("Stop",BindingFlags.Instance|BindingFlags.NonPublic)!.Invoke(gate,null)!;
+void Close(object gate)=>audioType.GetMethod("Close",BindingFlags.Instance|BindingFlags.NonPublic)!.Invoke(gate,null);
+var decision=assembly.GetType("Wea.App.DeviceAudioRunPolicy",true)!.GetMethod("ShouldRun",BindingFlags.Static|BindingFlags.NonPublic)!;
+bool Desired(bool current,bool enabled,bool windows)=>(bool)decision.Invoke(null,new object[]{current,enabled,windows})!;
+Check(Desired(true,true,true) && !Desired(true,false,true) && !Desired(true,true,false) && !Desired(false,true,true),"audio requires current device, explicit preference and live window");
+var gate=NewGate();
 using var primary=Process.Start(childStart)!;
 using var follower=Process.Start(childStart)!;
-using var third=Process.Start(childStart)!;
+using var helper=Process.Start(childStart)!;
 try {
-    AudioApp(group,"org.example.one","1",true,(audio,track)=>{ Check(audio,"first virtual window acquires audio"); track(primary); });
-    AudioMirror(group,"1",true,(audio,track)=>{ Check(!audio,"subsequent mirror cannot acquire second channel"); track(follower); });
-    primary.StandardInput.WriteLine(); Check(primary.WaitForExit(5000),"first audio owner closes");
-    AudioApp(group,"org.example.three","2",true,(audio,track)=>{ Check(!audio,"closing first while another window remains does not reopen audio"); track(third); });
-    follower.StandardInput.WriteLine(); Check(follower.WaitForExit(5000),"second window closes");
-    third.StandardInput.WriteLine(); Check(third.WaitForExit(5000),"last window closes");
-    AudioMirror(group,"3",true,(audio,_)=>Check(audio,"all closed resets audio decision for new group"));
+    AudioApp(group,"org.example.one","1",true,(audio,track)=>{ Check(!audio,"first virtual window never captures audio"); track(primary); });
+    AudioMirror(group,"1",true,(audio,track)=>{ Check(!audio,"mirror never captures audio"); track(follower); });
+    Check(Install(gate,helper) && Running(gate),"independent owned audio process starts");
+    primary.StandardInput.WriteLine(); Check(primary.WaitForExit(5000),"first visual window closes");
+    Check(!follower.HasExited && Running(gate) && Desired(true,true,!follower.HasExited),"first window closing leaves separate audio and follower alive");
+    Check(Stop(gate)&&!Running(gate)&&!follower.HasExited,"real-time off stops only audio helper");
+    using var restarted=Process.Start(childStart)!;
+    Check(Install(gate,restarted)&&Running(gate),"real-time on can start separate audio while follower remains");
+    using var duplicate=Process.Start(childStart)!;
+    using var duplicateObserver=Process.GetProcessById(duplicate.Id); _=duplicateObserver.SafeHandle;
+    Check(!Install(gate,duplicate)&&duplicateObserver.WaitForExit(5000)&&Running(gate),"overlapping capture is refused and rejected helper stopped");
+    follower.StandardInput.WriteLine(); Check(follower.WaitForExit(5000),"last visual window closes");
+    Check(!Desired(true,true,!follower.HasExited) && Stop(gate)&&!Running(gate),"last window releases independent audio");
+    Close(gate);
+    using var late=Process.Start(childStart)!;
+    using var lateObserver=Process.GetProcessById(late.Id); _=lateObserver.SafeHandle;
+    Check(!Install(gate,late)&&lateObserver.WaitForExit(5000)&&!Running(gate),"shutdown rejects and cleans a late startup");
 } finally {
-    foreach(var p in new[]{primary,follower,third}) if(!p.HasExited){p.StandardInput.WriteLine();p.WaitForExit(5000);}
+    Close(gate);
+    foreach(var p in new[]{primary,follower}) if(!p.HasExited){p.StandardInput.WriteLine();p.WaitForExit(5000);}
 }
-var muted=Guid.NewGuid();
-AudioMirror(muted,"1",false,(audio,_)=>Check(!audio,"silent first window starts no audio"));
-AudioApp(muted,"org.example.one","1",true,(audio,_)=>Check(!audio,"later opt in cannot enable silent group"));
-AudioApp(Guid.NewGuid(),"org.example.one","1",true,(audio,_)=>Check(audio,"other device has independent audio group"));
-var stale=Guid.NewGuid();
-using var staleChild=Process.Start(childStart)!;
-try {
-    AudioApp(stale,app,"1",true,(audio,track)=>{Check(audio,"old epoch has audio owner");track(staleChild);});
-    AudioApp(stale,app,"2",true,(audio,_)=>Check(!audio,"epoch change cannot open second audio channel before old child exits"));
-} finally { staleChild.StandardInput.WriteLine(); staleChild.WaitForExit(5000); }
-var retry=Guid.NewGuid();
-try { AudioApp(retry,app,"1",true,(audio,_)=>{Check(audio,"failed first reserves audio");throw new IOException("fixture");}); }
-catch(TargetInvocationException ex) when(ex.InnerException is IOException) {}
-AudioApp(retry,app,"1",true,(audio,_)=>Check(audio,"failed start releases audio reservation for retry"));
+AudioMirror(Guid.NewGuid(),"1",false,(audio,_)=>Check(!audio,"disabled preference never changes video launch audio"));
 var parallel=Guid.NewGuid(); int audioCount=0;
 Parallel.For(0,24,i=>AudioApp(parallel,"org.example.app"+i,"1",true,(audio,_)=>{if(audio)Interlocked.Increment(ref audioCount);}));
-Check(audioCount==1,"parallel starts can grant exactly one audio channel");
+Check(audioCount==0,"all concurrent visual launches remain silent");
