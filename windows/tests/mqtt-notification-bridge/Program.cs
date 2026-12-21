@@ -81,6 +81,10 @@ if (!string.IsNullOrEmpty(packaged))
     var stock = ScrcpyApplicationLauncher.CreateGuiAppStartInfo(bundledScrcpy, bundledAdb, launchCommand.Plan, false);
  var audioCommand = LaunchCommand.ForAppWindow("fixture-device", "com.android.chrome", "Chrome", forwardAudio:true);
  var enabled = ScrcpyApplicationLauncher.CreateGuiAppStartInfo(bundledScrcpy, bundledAdb, audioCommand.Plan, true, audioCommand.ForwardAudio);
+ var followerCommand=audioCommand.WithForwardAudio(false);
+ var followerArgs=ScrcpyApplicationLauncher.CreateGuiAppStartInfo(bundledScrcpy,bundledAdb,followerCommand.Plan,true,followerCommand.ForwardAudio).ArgumentList;
+ Check(audioCommand.ForwardAudio && !followerCommand.ForwardAudio && ReferenceEquals(audioCommand.Plan,followerCommand.Plan) &&
+    followerArgs.Count(a=>a=="--no-audio")==1, "session gate mutes follower without changing original preference or launch plan");
  Check(!launchCommand.ForwardAudio && patched.ArgumentList.Count(a => a=="--no-audio")==1 && stock.ArgumentList.Contains("--no-audio"),
     "regular app windows default to muted");
  Check(!enabled.ArgumentList.Contains("--no-audio") &&

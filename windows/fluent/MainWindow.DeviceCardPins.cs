@@ -71,9 +71,7 @@ public partial class MainWindow
                 missing ? "\u5E94\u7528\u5DF2\u5378\u8F7D\uFF0C\u5FEB\u6377\u65B9\u5F0F\u5DF2\u4FDD\u7559" : !launchEnabled ? "\u8BBE\u5907\u5C1A\u672A\u5C31\u7EEA\u6216\u6B63\u5728\u542F\u52A8" : "\u6838\u5BF9\u5DF2\u5B89\u88C5\u5E94\u7528\u540E\u6253\u5F00 " + (app?.Label ?? package),
                 manage ? () => ChangePinOrder(target, package, null, false) : null, adaptive,
                 manage ? () => SetCardAppAdaptive(target, package, !adaptive) : null,
-                launchEnabled && manage && !missing ? () => SendCardAppShortcut(target, package) : null,
-                manage && !missing ? () => ReadCardAppAudio(target, package) : null,
-                manage && !missing ? () => ToggleCardAppAudio(target, package) : null);
+                launchEnabled && manage && !missing ? () => SendCardAppShortcut(target, package) : null);
         }).ToArray();
         deviceCard.UpdatePins(tiles,
             cardPinIssue ?? (target == null ? "\u8BF7\u8FDE\u63A5\u5DF2\u914D\u5BF9\u8BBE\u5907" :
@@ -125,24 +123,6 @@ public partial class MainWindow
         try { pinStore.SetAdaptive(target.DeviceId, package, enabled); }
         catch (Exception) { cardPinIssue = "\u672A\u80FD\u4FDD\u5B58\u6392\u7248\u9996\u9009"; }
         RenderCardPins();
-    }
-
-    bool? ReadCardAppAudio(CardNotificationTarget target, string package)
-    {
-        if (!IsPinTargetCurrent(target) || !pinnedPackages.Contains(package, StringComparer.Ordinal) ||
-            IsManagedPackageMissing(target.DeviceId, package)) return null;
-        try { return pinStore.IsAudioForwardingEnabled(target.DeviceId, package); }
-        catch (Exception error) when (error is IOException or UnauthorizedAccessException or System.Text.Json.JsonException) { return null; }
-    }
-
-    void ToggleCardAppAudio(CardNotificationTarget target, string package)
-    {
-        if (ReadCardAppAudio(target, package) is not bool enabled) return;
-        try { pinStore.SetAudioForwarding(target.DeviceId, package, !enabled); }
-        catch (Exception error) when (error is IOException or UnauthorizedAccessException or System.Text.Json.JsonException)
-        {
-            MessageBox.Show(this, "\u672A\u80FD\u4FDD\u5B58\u97F3\u9891\u8BBE\u7F6E\u3002", "WEA", MessageBoxButton.OK, MessageBoxImage.Information);
-        }
     }
 
     AppEntry CachedPinAppearance(CardNotificationTarget target, string package)
@@ -347,7 +327,7 @@ public partial class MainWindow
         }
     }
 
-    bool? ReadCardMirrorAudio()
+    bool? ReadCardDeviceAudio()
     {
         var target = GetAuthenticatedCardTarget();
         if (target == null || !IsPinTargetCurrent(target)) return null;
@@ -355,11 +335,11 @@ public partial class MainWindow
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or System.Text.Json.JsonException) { return null; }
     }
 
-    void ToggleCardMirrorAudio()
+    void ToggleCardDeviceAudio()
     {
         var target = GetAuthenticatedCardTarget();
-        if (target == null || !IsPinTargetCurrent(target) || ReadCardMirrorAudio() is not bool enabled) return;
-        try { pinStore.SetMirrorAudio(target.DeviceId, !enabled); }
+        if (target == null || !IsPinTargetCurrent(target) || ReadCardDeviceAudio() is not bool enabled) return;
+        try { pinStore.SetMirrorAudio(target.DeviceId, !enabled); deviceCard?.RefreshDeviceAudio(); }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or System.Text.Json.JsonException)
         {
             MessageBox.Show(this, "未能保存音频设置。", "WEA", MessageBoxButton.OK, MessageBoxImage.Information);
@@ -386,7 +366,7 @@ public partial class MainWindow
                 }
                 nativeClipboard = nativeClipboardMirror == null && MirrorTextEnabled();
             }
-            bool forwardAudio = ReadCardMirrorAudio() == true;
+            bool forwardAudio = ReadCardDeviceAudio() == true;
             long expires = Environment.TickCount64 + 15000;
             await Task.Run(() => Wea.Fluent.ApplicationLaunch.StartMirror(target.Transport, target.Epoch, target.DeviceId, () =>
                 Environment.TickCount64 <= expires && IsConfirmedLaunchTarget(target) &&

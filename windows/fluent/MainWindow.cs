@@ -297,7 +297,7 @@ namespace Wea.App {
    cardReconnect.Click+=async (_,_)=>await RetryRememberedCardAsync();
    details.Children.Add(cardReconnect);
 
-   deviceCard=new DeviceCardView(deviceSelectionBox,details,()=>ShowPage("应用管理"),ClickCardNotifications,StartCardMirror,ToggleCardScreenOff,openFiles:()=>ShowPage("文件管理"),openNotificationSettings:()=>ShowPage("通知桥接"),styleSettingsWindow:ApplyDarkTitleBar,toggleClipboard:ClickCardClipboard,openClipboardSettings:()=>ShowPage(InputPage),disconnectWireless:DisconnectCardWireless,readMirrorAudio:ReadCardMirrorAudio,toggleMirrorAudio:ToggleCardMirrorAudio);
+   deviceCard=new DeviceCardView(deviceSelectionBox,details,()=>ShowPage("应用管理"),ClickCardNotifications,StartCardMirror,ToggleCardScreenOff,openFiles:()=>ShowPage("文件管理"),openNotificationSettings:()=>ShowPage("通知桥接"),styleSettingsWindow:ApplyDarkTitleBar,toggleClipboard:ClickCardClipboard,openClipboardSettings:()=>ShowPage(InputPage),disconnectWireless:DisconnectCardWireless,readDeviceAudio:ReadCardDeviceAudio,toggleDeviceAudio:ToggleCardDeviceAudio);
    content.Children.Add(deviceCard);
    FitHomeCard();
    if(!readOnlyDeviceRefresh&&!shellLocked){emptyAdd=Btn("＋ 添加设备");emptyAdd.HorizontalAlignment=HorizontalAlignment.Center;emptyAdd.Margin=new Thickness(0,12,0,0);emptyAdd.Click+=(s,e)=>AddNetwork();System.Windows.Automation.AutomationProperties.SetAutomationId(emptyAdd,"emptyAddDevice");content.Children.Add(emptyAdd);}
@@ -866,21 +866,7 @@ namespace Wea.App {
    var addHome=new MenuItem{Header="\u6DFB\u52A0\u5230\u4E3B\u5C4F"};
    var layoutChoice=new AppToggleMenuItem("\u81EA\u9002\u5E94\u6392\u7248");
    var sendWindows=new MenuItem { Header="发送快捷方式到 Windows…" };
-   var audioForwarding=new AppToggleMenuItem("\u97F3\u9891\u8F6C\u53D1"){
-    ToolTip="\u4EC5\u5BF9\u8FD9\u53F0\u8BBE\u5907\u4E0A\u7684\u8FD9\u4E2A App \u751F\u6548\uFF0C\u91CD\u5F00\u7A97\u53E3\u540E\u751F\u6548"};
-   appMenu.Items.Add(addHome);appMenu.Items.Add(layoutChoice);appMenu.Items.Add(audioForwarding);appMenu.Items.Add(sendWindows);
-   audioForwarding.Click+=(_,_)=>{
-    var target=MenuTarget();if(target==null)return;
-    state.Visibility=Visibility.Visible;
-    try{
-     bool enabled=!pinStore.IsAudioForwardingEnabled(target.DeviceId,item.Package);
-     pinStore.SetAudioForwarding(target.DeviceId,item.Package,enabled);
-     audioForwarding.SetActive(enabled);
-     state.Foreground=fg;state.Text="\u97F3\u9891\u8BBE\u7F6E\u5DF2\u4FDD\u5B58\uFF0C\u91CD\u5F00\u7A97\u53E3\u540E\u751F\u6548\u3002";
-    }catch(Exception){
-     state.Foreground=orange;state.Text="\u672A\u80FD\u4FDD\u5B58\u97F3\u9891\u8BBE\u7F6E\u3002";
-    }
-   };
+   appMenu.Items.Add(addHome);appMenu.Items.Add(layoutChoice);appMenu.Items.Add(sendWindows);
    sendWindows.Click+=(_,_)=>{
     var target=MenuTarget();
     if(target==null)return;
@@ -895,12 +881,8 @@ namespace Wea.App {
    appMenu.Opened+=(_,_)=>{
     var target=MenuTarget();addHome.IsEnabled=layoutChoice.IsEnabled=false;sendWindows.IsEnabled=target!=null;
     addHome.Header="\u6DFB\u52A0\u5230\u4E3B\u5C4F";
-    audioForwarding.IsEnabled=false;audioForwarding.SetActive(false);layoutChoice.SetActive(false);
+    layoutChoice.SetActive(false);
     if(target==null)return;
-    try{
-     audioForwarding.SetActive(pinStore.IsAudioForwardingEnabled(target.DeviceId,item.Package));
-     audioForwarding.IsEnabled=true;
-    }catch(Exception){}
     try{
      bool pinned=pinStore.Load(target.DeviceId).Contains(item.Package,StringComparer.Ordinal);
      addHome.IsEnabled=!pinned;

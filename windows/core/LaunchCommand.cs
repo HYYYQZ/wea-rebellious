@@ -10,6 +10,11 @@ namespace Wea.Core {
   public ScrcpyLaunchPlan Plan { get; private set; }
   public string WindowTitle { get; private set; }
   internal bool ForwardAudio { get; private set; } = false;
+  internal LaunchCommand WithForwardAudio(bool enabled) {
+   var copy=(LaunchCommand)MemberwiseClone();
+   copy.ForwardAudio=enabled;
+   return copy;
+  }
   public static LaunchCommand ForAppWindow(string transport,string package,string appLabel,bool forwardAudio=false) {
    // Keep Android layout stable when the Windows window is resized.
    var command=new LaunchCommand {

@@ -30,8 +30,7 @@ namespace Wea.App
         string Transport, string Epoch, object Connection);
 
     internal sealed record CardAppTile(string Package, string Label, ImageSource Icon, Action Launch, string Help,
-        Action Remove = null, bool Adaptive = false, Action ToggleAdaptive = null, Action SendShortcut = null,
-        Func<bool?> ReadAudioForwarding = null, Action ToggleAudioForwarding = null);
+        Action Remove = null, bool Adaptive = false, Action ToggleAdaptive = null, Action SendShortcut = null);
 
     // Presentation only: the card never discovers, binds, or operates a device.
     internal sealed class AppToggleMenuItem : MenuItem
@@ -73,10 +72,8 @@ namespace Wea.App
         readonly TextBlock connection = Label("正在检查 ADB…", 13, Muted);
         readonly TextBlock health = Label("设备服务：未核验", 13, Muted);
         readonly System.Windows.Shapes.Path notificationGlyph;
-        readonly Button notification, mirror, moon, clipboard, wirelessDisconnect;
-        readonly Func<bool?> readMirrorAudio;
-        readonly Border mirrorAudioBadge;
-        readonly AppToggleMenuItem mirrorAudioItem;
+        readonly Button notification, mirror, moon, clipboard, wirelessDisconnect, audio;
+        readonly Func<bool?> readDeviceAudio;
         readonly StackPanel setupPanel;
         Window deviceSettingsWindow;
         bool revealSettingsWhenLoaded;
@@ -139,10 +136,10 @@ namespace Wea.App
         bool canToggleNotifications;
         readonly Action<Window> styleSettingsWindow;
 
-        internal DeviceCardView(FrameworkElement picker, FrameworkElement settings, Action openApps, Action toggleNotifications, Action openMirror = null, Action toggleScreenOff = null, Action openFiles = null, Action openNotificationSettings = null, Action<Window> styleSettingsWindow = null, Action toggleClipboard = null, Action openClipboardSettings = null, Action disconnectWireless = null, Func<bool?> readMirrorAudio = null, Action toggleMirrorAudio = null)
+        internal DeviceCardView(FrameworkElement picker, FrameworkElement settings, Action openApps, Action toggleNotifications, Action openMirror = null, Action toggleScreenOff = null, Action openFiles = null, Action openNotificationSettings = null, Action<Window> styleSettingsWindow = null, Action toggleClipboard = null, Action openClipboardSettings = null, Action disconnectWireless = null, Func<bool?> readDeviceAudio = null, Action toggleDeviceAudio = null)
         {
             this.styleSettingsWindow = styleSettingsWindow;
-            this.readMirrorAudio = readMirrorAudio;
+            this.readDeviceAudio = readDeviceAudio;
             Background = Surface;
             CornerRadius = new CornerRadius(18);
             Padding = new Thickness(16, 16, 16, 12);
@@ -182,24 +179,6 @@ namespace Wea.App
             mirror = SystemLauncher("mirror", "\u5C4F\u5E55\u955C\u50CF", "\u8BF7\u5148\u8FDE\u63A5\u5DF2\u914D\u5BF9\u624B\u673A", openMirror);
             AutomationProperties.SetAutomationId(mirror, "deviceCardMirror");
             mirror.IsEnabled = false;
-            var mirrorContent = (StackPanel)mirror.Content;
-            mirror.Content = null;
-            mirror.HorizontalContentAlignment = HorizontalAlignment.Stretch;
-            mirrorContent.HorizontalAlignment = HorizontalAlignment.Center;
-            var mirrorLayers = new Grid();
-            mirrorLayers.Children.Add(mirrorContent);
-            mirrorAudioBadge = AudioBadge("deviceCardMirrorAudioBadge");
-            mirrorLayers.Children.Add(mirrorAudioBadge);
-            mirror.Content = mirrorLayers;
-            if (readMirrorAudio != null && toggleMirrorAudio != null)
-            {
-                mirrorAudioItem = new AppToggleMenuItem("音频转发") { ToolTip = "重开窗口后生效" };
-                AutomationProperties.SetAutomationId(mirrorAudioItem, "deviceCardMirrorAudioForwarding");
-                mirror.ContextMenu = new ContextMenu();
-                mirror.ContextMenu.Items.Add(mirrorAudioItem);
-                mirror.ContextMenu.Opened += (_, _) => RefreshMirrorAudio();
-                mirrorAudioItem.Click += (_, _) => { toggleMirrorAudio(); RefreshMirrorAudio(); };
-            }
             system.Children.Add(mirror);
             system.Children.Add(SystemLauncher("folder", "\u6587\u4EF6\u7BA1\u7406", "\u67E5\u770B\u6587\u4EF6\u7BA1\u7406\u9875\u9762", openFiles));
             Grid.SetRow(system, 1);
@@ -270,6 +249,16 @@ namespace Wea.App
             AutomationProperties.SetAutomationId(wirelessDisconnect, "deviceCardWirelessDisconnect");
             wirelessDisconnect.Visibility=Visibility.Collapsed;
             status.Children.Add(wirelessDisconnect);
+            audio = StatusButton("audio", "\u97F3\u9891\u8F6C\u53D1", "\u97F3\u9891\u8F6C\u53D1", toggleDeviceAudio == null ? null : () =>
+            {
+                if (!audio.IsEnabled || readDeviceAudio?.Invoke() is not bool) return;
+                toggleDeviceAudio();
+                RefreshDeviceAudio();
+            }, Color("#858585"));
+            AutomationProperties.SetAutomationId(audio, "deviceCardAudioForwarding");
+            audio.IsEnabled = false;
+            status.Children.Add(audio);
+            RefreshDeviceAudio();
             foreach (Button button in status.Children)
             {
                 button.Style = HeaderQuickActionStyle;
@@ -284,13 +273,13 @@ namespace Wea.App
             header.Children.Add(status);
             header.SizeChanged += (_, e) =>
             {
-                bool wrapStatus = e.NewSize.Width < 480;
+                bool wrapStatus = e.NewSize.Width < 520;
                 Grid.SetColumn(status, wrapStatus ? 0 : 1);
                 Grid.SetColumnSpan(status, wrapStatus ? 3 : 1);
                 Grid.SetColumn(telemetry, wrapStatus ? 0 : 2);
                 Grid.SetColumnSpan(telemetry, wrapStatus ? 3 : 1);
-                Grid.SetRow(telemetry, wrapStatus ? 1 : 0);
-                device.MaxWidth = Math.Min(210, e.NewSize.Width);
+                Grid.SetRow(telemetry, 0);
+                device.MaxWidth = Math.Max(48, Math.Min(210, wrapStatus ? e.NewSize.Width - telemetry.DesiredSize.Width - 16 : e.NewSize.Width));
                 Grid.SetRow(status, wrapStatus ? 1 : 0);
                 status.Margin = wrapStatus ? new Thickness(0, 6, 0, 0) : new Thickness(8, 0, 0, 0);
             };
@@ -358,7 +347,6 @@ namespace Wea.App
                 content.Children.Insert(0, app.Icon == null ? Glyph("apps", Accent, 36) :
                     PinImage(app.Icon));
                 AutomationProperties.SetAutomationId(tile, "deviceCardPin:" + app.Package);
-                var audioBadge = AudioBadge("deviceCardAudioBadge");
                 var layeredContent = new Grid();
                 tile.Content = null;
                 tile.HorizontalContentAlignment = HorizontalAlignment.Stretch;
@@ -376,8 +364,7 @@ namespace Wea.App
                     tile.ToolTip = hintText;
                     AutomationProperties.SetHelpText(tile, hintText);
                 }
-                badges.Children.Add(audioBadge);
-                if (app.Remove != null || app.ToggleAdaptive != null || app.SendShortcut != null || app.ToggleAudioForwarding != null)
+                if (app.Remove != null || app.ToggleAdaptive != null || app.SendShortcut != null)
                 {
                     var context = new ContextMenu();
                     if (app.ToggleAdaptive != null)
@@ -386,23 +373,6 @@ namespace Wea.App
                         adaptive.SetActive(app.Adaptive);
                         adaptive.Click += (_, _) => app.ToggleAdaptive();
                         context.Items.Add(adaptive);
-                    }
-                    if (app.ReadAudioForwarding != null && app.ToggleAudioForwarding != null)
-                    {
-                        var audio = new AppToggleMenuItem("\u97F3\u9891\u8F6C\u53D1");
-                        AutomationProperties.SetAutomationId(audio, "deviceCardAudioForwarding");
-                        audio.ToolTip = "\u91CD\u5F00\u7A97\u53E3\u540E\u751F\u6548";
-                        void RefreshAudio()
-                        {
-                            var enabled = app.ReadAudioForwarding();
-                            audio.SetActive(enabled == true);
-                            audio.IsEnabled = enabled.HasValue;
-                            audioBadge.Visibility = enabled == true ? Visibility.Visible : Visibility.Collapsed;
-                        }
-                        context.Opened += (_, _) => RefreshAudio();
-                        audio.Click += (_, _) => { app.ToggleAudioForwarding(); RefreshAudio(); };
-                        RefreshAudio();
-                        context.Items.Add(audio);
                     }
                     if (app.SendShortcut != null)
                     {
@@ -520,7 +490,6 @@ namespace Wea.App
             AutomationProperties.SetHelpText(moon,(string)moon.ToolTip);
         }
 
-        static Border AudioBadge(string automationId) => StatusBadge("audio", automationId, "\u5DF2\u5F00\u542F\u97F3\u9891\u8F6C\u53D1", Visibility.Collapsed);
 
         static Border StatusBadge(string glyph,string automationId,string name,Visibility visibility)
         {
@@ -536,21 +505,23 @@ namespace Wea.App
             return badge;
         }
 
-        void RefreshMirrorAudio()
+        internal void RefreshDeviceAudio()
         {
-            var enabled = readMirrorAudio?.Invoke();
-            mirrorAudioBadge.Visibility = enabled == true ? Visibility.Visible : Visibility.Collapsed;
-            if (mirrorAudioItem != null)
-            {
-                mirrorAudioItem.SetActive(enabled == true);
-                mirrorAudioItem.IsEnabled = enabled.HasValue && mirror.IsEnabled;
-            }
+            var enabled = readDeviceAudio?.Invoke();
+            audio.IsEnabled = enabled.HasValue && mirror.IsEnabled;
+            ((System.Windows.Shapes.Path)audio.Content).Stroke = enabled == true && audio.IsEnabled ? Accent : Color("#858585");
+            var name = "\u97F3\u9891\u8F6C\u53D1" + (enabled == true ? "\uFF0C\u5DF2\u5F00\u542F" : "\uFF0C\u5DF2\u5173\u95ED");
+            var tip = !audio.IsEnabled ? "\u8BF7\u5148\u8FDE\u63A5\u5DF2\u914D\u5BF9\u8BBE\u5907" :
+                name + "\n\u540C\u4E00\u8BBE\u5907\u5171\u7528\uFF0C\u5173\u95ED\u5168\u90E8\u7A97\u53E3\u540E\u751F\u6548\u3002";
+            audio.ToolTip = tip;
+            AutomationProperties.SetName(audio, name);
+            AutomationProperties.SetHelpText(audio, tip);
         }
 
         internal void UpdateMirror(bool enabled)
         {
             mirror.IsEnabled = enabled;
-            RefreshMirrorAudio();
+            RefreshDeviceAudio();
             mirror.ToolTip = enabled ? "\u5728 Windows \u7A97\u53E3\u955C\u50CF\u624B\u673A\u4E3B\u5C4F\u5E55\uFF0C\u652F\u6301\u9F20\u6807\u548C\u952E\u76D8" : "\u8BF7\u5148\u8FDE\u63A5\u5DF2\u914D\u5BF9\u624B\u673A\uFF0C\u6216\u7B49\u5F85\u955C\u50CF\u542F\u52A8";
             AutomationProperties.SetHelpText(mirror, (string)mirror.ToolTip);
         }

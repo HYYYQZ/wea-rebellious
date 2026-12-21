@@ -51,7 +51,7 @@ static class Program
         settings.Children.Add(new TextBlock { Text = "测试：这里保留既有配对操作", Foreground = Brushes.White });
         var card = new DeviceCardView(new ComboBox { Visibility = Visibility.Collapsed }, settings, () => appClicks++, () => bridgeClicks++,
             openNotificationSettings: () => advancedClicks++, toggleClipboard: () => clipboardClicks++, openClipboardSettings: () => { }, openMirror: () => {},
-            readMirrorAudio: () => mirrorAudio, toggleMirrorAudio: () => mirrorAudio = !mirrorAudio);
+            readDeviceAudio: () => mirrorAudio, toggleDeviceAudio: () => mirrorAudio = !mirrorAudio);
         var wirelessButton=Nodes<Button>(card).Single(b=>AutomationProperties.GetAutomationId(b)=="deviceCardWirelessDisconnect");
         var clipButton=Nodes<Button>(card).Single(b=>AutomationProperties.GetAutomationId(b)=="deviceCardClipboard");
         var quickActions=(Panel)wirelessButton.Parent;
@@ -152,19 +152,21 @@ static class Program
             c.Children[1] is TextBlock caption && caption.Text == AutomationProperties.GetName(b) &&
             b.Style != statusButtons[0].Style), "system dock has three labeled icon buttons with a matching accessible name");
         var mirrorButton = launchers.Single(b => AutomationProperties.GetAutomationId(b)=="deviceCardMirror");
-        var mirrorItem = (AppToggleMenuItem)mirrorButton.ContextMenu.Items[0];
-        var mirrorBadge = Nodes<Border>(mirrorButton).Single(b=>AutomationProperties.GetAutomationId(b)=="deviceCardMirrorAudioBadge");
+        var audioButton = statusButtons.Single(b => AutomationProperties.GetAutomationId(b)=="deviceCardAudioForwarding");
+        Check(quickActions.Children.IndexOf(audioButton)>quickActions.Children.IndexOf(clipButton) &&
+            mirrorButton.ContextMenu == null && mirrorButton.Content is StackPanel, "device audio uses one header control; mirror has no badge or menu");
         card.UpdateMirror(true);
-        Check(mirrorItem.IsEnabled && !mirrorItem.Active && mirrorBadge.Visibility==Visibility.Collapsed,"mirror audio starts off with no badge");
-        mirrorItem.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
-        Check(mirrorAudio==true && mirrorItem.Active && mirrorBadge.Visibility==Visibility.Visible,"mirror audio toggle marks the launcher");
-        mirrorItem.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
-        Check(mirrorAudio==false && !mirrorItem.Active && mirrorBadge.Visibility==Visibility.Collapsed,"mirror audio badge disappears on opt-out");
+        Check(audioButton.IsEnabled && ((SolidColorBrush)((System.Windows.Shapes.Path)audioButton.Content).Stroke).Color==Color.FromRgb(0x85,0x85,0x85), "device audio starts off with muted stroke");
+        audioButton.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+        Check(mirrorAudio==true && ((SolidColorBrush)((System.Windows.Shapes.Path)audioButton.Content).Stroke).Color==Color.FromRgb(0xFF,0x8D,0x3C), "device audio toggle lights the header");
+        audioButton.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+        Check(mirrorAudio==false && ((SolidColorBrush)((System.Windows.Shapes.Path)audioButton.Content).Stroke).Color==Color.FromRgb(0x85,0x85,0x85), "device audio remains off on opt-out");
         mirrorAudio=null; card.UpdateMirror(false);
-        Check(!mirrorItem.IsEnabled && !mirrorItem.Active,"mirror option unavailable when target disappears");
+        audioButton.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+        Check(!audioButton.IsEnabled && mirrorAudio==null,"audio unavailable when target disappears");
         Check(dock.Parent != status.Parent && Grid.GetRow(dock) == 1 && dock.Background == null && Panel.GetZIndex(dock) > 0 &&
             dock.HorizontalAlignment == HorizontalAlignment.Right, "system actions float inside the pin row without a background hit strip");
-        Check(statusButtons.Count(b => b.Visibility != Visibility.Collapsed) == 4 && statusButtons.All(b => b.Content is System.Windows.Shapes.Path), "USB card keeps four visible icon-only actions");
+        Check(statusButtons.Count(b => b.Visibility != Visibility.Collapsed) == 5 && statusButtons.All(b => b.Content is System.Windows.Shapes.Path), "USB card keeps five visible icon-only actions");
         Check(statusButtons.All(b => b.Width == 32 && b.Height == 32 && b.Style == statusButtons[0].Style &&
             b.Content is System.Windows.Shapes.Path p && p.Width == 18 && p.Height == 18 && p.StrokeThickness == 1.7),
             "all header actions share control sizing, stroke and interaction style");
@@ -243,8 +245,8 @@ static class Program
         card.UpdatePins(new[] { new CardAppTile("org.example.first", "Test app", null, null, "Launch unavailable") }, null);
         Check(Nodes<Button>(card).Any(b => AutomationProperties.GetAutomationId(b) == "deviceCardPin:org.example.first" && !b.IsEnabled), "a saved app does not bypass ordinary launch gate");
         Check(!Nodes<Button>(card).Any(b => AutomationProperties.GetAutomationId(b) == "deviceCardManagePins"), "footer has no separate manage shortcut");
-        int removes=0,toggles=0,shortcuts=0; bool? forwardAudio=true;
-        card.UpdatePins(new[] { new CardAppTile("org.example.first","Test app",null,()=>{},"Launch",()=>removes++,true,()=>toggles++,()=>shortcuts++,()=>forwardAudio,()=>forwardAudio=!forwardAudio),
+        int removes=0,toggles=0,shortcuts=0;
+        card.UpdatePins(new[] { new CardAppTile("org.example.first","Test app",null,()=>{},"Launch",()=>removes++,true,()=>toggles++,()=>shortcuts++),
             new CardAppTile("org.example.normal","Ordinary app",null,()=>{},"Launch") },
             null,(_,_,_)=>{});
         var tile=Nodes<Button>(card).Single(b=>AutomationProperties.GetAutomationId(b)=="deviceCardPin:org.example.first");
@@ -257,39 +259,18 @@ static class Program
             stableLabel.Text=="\u81EA\u9002\u5E94\u6392\u7248", "adaptive item uses fixed label and right-side check");
         toggleItem.SetActive(false);
         Check(checkMark.Visibility==Visibility.Hidden && stableLabel.Text=="\u81EA\u9002\u5E94\u6392\u7248", "off hides check without replacing action label");
-        var audio = (AppToggleMenuItem)actions[1];
-        Check(audio.Active && audio.IsEnabled && AutomationProperties.GetAutomationId(audio)=="deviceCardAudioForwarding", "home menu shows saved audio state beside adaptive");
-        var audioBadge = Nodes<Border>(tile).Single(b=>AutomationProperties.GetAutomationId(b)=="deviceCardAudioBadge");
-        Check(audioBadge.Visibility==Visibility.Visible,"enabled app audio displays badge");
-        var badgeStack = (StackPanel)audioBadge.Parent;
-        var adaptiveBadge = (Border)badgeStack.Children[0];
-        badgeStack.Measure(new Size(40,100)); badgeStack.Arrange(new Rect(0,0,40,100));
-        Check(badgeStack.Orientation==Orientation.Vertical && badgeStack.HorizontalAlignment==HorizontalAlignment.Right &&
-            badgeStack.VerticalAlignment==VerticalAlignment.Top && badgeStack.Children[1]==audioBadge &&
-            adaptiveBadge.Width==audioBadge.Width && adaptiveBadge.Height==audioBadge.Height && adaptiveBadge.Margin==audioBadge.Margin &&
-            audioBadge.TranslatePoint(new Point(0,0),badgeStack).Y>adaptiveBadge.TranslatePoint(new Point(0,0),badgeStack).Y,
-            "both badges share the upper-right vertical column and identical geometry");
-        audio.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
-        Check(audioBadge.Visibility==Visibility.Collapsed,"disabled app audio hides badge");
-        Check(forwardAudio == false && !audio.Active, "home audio toggle persists through callback and refreshes check");
-        forwardAudio = null;
-        tile.ContextMenu.RaiseEvent(new RoutedEventArgs(ContextMenu.OpenedEvent));
-        Check(!audio.IsEnabled && !audio.Active, "unavailable pin target disables home audio setting");
+        Check(actions.Length==3 && !Nodes<Border>(tile).Any(b=>AutomationProperties.GetAutomationId(b)=="deviceCardAudioBadge"),
+            "app menu and tile no longer expose duplicate audio controls");
         actions[0].RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+        actions[1].RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
         actions[2].RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
-        actions[3].RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
         Check(tile.AllowDrop&&toggles==1&&removes==1&&shortcuts==1,"pin exposes drag and scoped context actions including Windows shortcut");
         var badge=Nodes<Border>(card).Single(b=>AutomationProperties.GetAutomationId(b)=="deviceCardAdaptiveBadge");
         Check(!badge.IsHitTestVisible && badge.HorizontalAlignment==HorizontalAlignment.Right &&
             badge.VerticalAlignment==VerticalAlignment.Top && tile.HorizontalContentAlignment==HorizontalAlignment.Stretch, "only adaptive card has a noninteractive top right badge");
-        forwardAudio = true;
-        card.UpdatePins(new[] { new CardAppTile("org.example.audioonly","Audio only",null,()=>{},"Launch",
-            ReadAudioForwarding:()=>forwardAudio,ToggleAudioForwarding:()=>forwardAudio=!forwardAudio) },null);
-        var lone = Nodes<Border>(card).Single(b=>AutomationProperties.GetAutomationId(b)=="deviceCardAudioBadge");
-        var loneStack = (StackPanel)lone.Parent;
-        loneStack.Measure(new Size(40,100)); loneStack.Arrange(new Rect(0,0,40,100));
-        Check(loneStack.Children.Count==1 && lone.Visibility==Visibility.Visible && lone.TranslatePoint(new Point(0,0),loneStack).Y==0,
-            "audio badge occupies top position when adaptive is absent");
+        var ordinary = Nodes<Button>(card).Single(b=>AutomationProperties.GetAutomationId(b)=="deviceCardPin:org.example.normal");
+        Check(!Nodes<Border>(ordinary).Any(b=>AutomationProperties.GetAutomationId(b)=="deviceCardAudioBadge") && ordinary.ContextMenu==null,
+            "ordinary pin has no audio badge or redundant context menu");
         card.UpdatePins(Array.Empty<CardAppTile>(), "offline");
         Check(!Nodes<Button>(card).Any(b=>AutomationProperties.GetAutomationId(b).StartsWith("deviceCardPin:",StringComparison.Ordinal)), "offline view drops stale pins");
         CheckPinStore();
@@ -416,16 +397,20 @@ static class Program
             Check(!store.IsAudioForwardingEnabled(first, "org.example.two") && !store.IsMirrorAudioEnabled(first), "app and mirror audio default off");
             File.WriteAllText(Path.Combine(root, first.ToString("N") + ".muted-apps.json"), "[\"org.example.one\"]");
             Check(!store.ShouldForwardAudio(first,"org.example.one") && !store.ShouldForwardAudio(first,"org.example.two"), "legacy mute list cannot implicitly opt in");
+            File.WriteAllText(Path.Combine(root, first.ToString("N") + ".audio-enabled-apps.json"), "[\"org.example.two\"]");
+            File.WriteAllText(Path.Combine(root, first.ToString("N") + ".mirror-audio.json"), "[\"wea.desktop.mirror\"]");
+            Check(!store.ShouldForwardAudio(first, "org.example.two") && !store.IsMirrorAudioEnabled(first), "legacy per-app or mirror opt-in does not implicitly enable shared audio");
             store.SetAudioForwarding(first, "org.example.two", true);
             var audioReload = new DeviceCardPins(root);
             Check(audioReload.ShouldForwardAudio(first, "org.example.two") &&
-                !audioReload.ShouldForwardAudio(first, "org.example.one") &&
-                !audioReload.ShouldForwardAudio(second, "org.example.two"), "explicit audio on persists and is isolated");
-            audioReload.SetMirrorAudio(first, true);
-            Check(new DeviceCardPins(root).IsMirrorAudioEnabled(first) && !audioReload.IsMirrorAudioEnabled(second) &&
-                !audioReload.ShouldForwardAudio(first,"wea.desktop.mirror"), "mirror preference independent of app and device");
+                audioReload.ShouldForwardAudio(first, "org.example.one") &&
+                !audioReload.ShouldForwardAudio(second, "org.example.two"), "shared device audio persists and is isolated");
+            Check(new DeviceCardPins(root).IsMirrorAudioEnabled(first) && !audioReload.IsMirrorAudioEnabled(second), "mirror and app share the device preference");
+            audioReload.SetMirrorAudio(first, false);
+            Check(!audioReload.ShouldForwardAudio(first, "org.example.two"), "mirror toggle disables the app preference");
+            audioReload.SetAudioForwarding(first, "org.example.one", true);
+            Check(audioReload.IsMirrorAudioEnabled(first), "app toggle enables the mirror preference");
             audioReload.SetAudioForwarding(first, "org.example.two", false);
-            audioReload.SetMirrorAudio(first,false);
             Check(!new DeviceCardPins(root).ShouldForwardAudio(first, "org.example.two") &&
                 !new DeviceCardPins(root).IsMirrorAudioEnabled(first), "audio disabled survives reopen");
             store.SetAdaptive(first, "org.example.two", true);
@@ -456,6 +441,7 @@ static class Program
             File.Delete(Path.Combine(root, first.ToString("N") + ".muted-apps.json"));
             File.Delete(Path.Combine(root, first.ToString("N") + ".audio-enabled-apps.json"));
             File.Delete(Path.Combine(root, first.ToString("N") + ".mirror-audio.json"));
+            File.Delete(Path.Combine(root, first.ToString("N") + ".screen-audio-v1.json"));
             if (Directory.Exists(root)) Directory.Delete(root);
         }
     }

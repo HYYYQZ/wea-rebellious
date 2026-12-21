@@ -23,8 +23,8 @@ namespace Wea.Fluent {
   internal static void StartMirror(string transport,string epoch,Guid placementDeviceId,Func<bool> canStart,Func<bool> canNavigate,Action<Process> opened=null,Func<bool> reverseSelected=null,bool nativeClipboard=false,bool forwardAudio=false) {
    if(placementDeviceId==Guid.Empty||string.IsNullOrWhiteSpace(epoch)||canStart==null||!canStart())
     throw new InvalidOperationException("Mirror window reuse requires a confirmed target.");
-   RunMirrorSlot(placementDeviceId,transport,epoch,
-    track=>StartNewMirror(transport,epoch,placementDeviceId,canStart,canNavigate,opened,reverseSelected,nativeClipboard,forwardAudio,track));
+   RunMirrorSlot(placementDeviceId,transport,epoch,forwardAudio,
+    (audio,track)=>StartNewMirror(transport,epoch,placementDeviceId,canStart,canNavigate,opened,reverseSelected,nativeClipboard,audio,track));
   }
   static void StartNewMirror(string transport,string epoch,Guid placementDeviceId,Func<bool> canStart,
       Func<bool> canNavigate,Action<Process> opened,Func<bool> reverseSelected,bool nativeClipboard,bool forwardAudio,Action<Process> track) {
@@ -50,23 +50,23 @@ namespace Wea.Fluent {
      Func<bool> canNavigate=null,string transportEpoch=null,Action<Process> opened=null,Guid placementDeviceId=default) {
    if (placementDeviceId == Guid.Empty || string.IsNullOrWhiteSpace(transportEpoch) ||
        command == null || command.ImeMode) {
-    StartNewShortcut(command,canStart,iconPng,canNavigate,transportEpoch,opened,placementDeviceId);
+    StartNewShortcut(command,canStart,iconPng,canNavigate,transportEpoch,opened,placementDeviceId,forwardAudio:false);
     return;
    }
    if (canStart == null || !canStart())
     throw new InvalidOperationException("App window reuse requires a confirmed target.");
-   RunAppSlot(placementDeviceId,command.Package,command.Transport,transportEpoch,
-    track=>StartNewShortcut(command,canStart,iconPng,canNavigate,transportEpoch,opened,placementDeviceId,track));
+   RunAppSlot(placementDeviceId,command.Package,command.Transport,transportEpoch,command.ForwardAudio,
+    (audio,track)=>StartNewShortcut(command,canStart,iconPng,canNavigate,transportEpoch,opened,placementDeviceId,track,audio));
   }
 
-  static void RunAppSlot(Guid deviceId,string package,string transport,string epoch,Action<Action<Process>> launch) =>
-   RunWindowSlot(deviceId,package,transport,epoch,launch,false);
+  static void RunAppSlot(Guid deviceId,string package,string transport,string epoch,bool requestedAudio,Action<bool,Action<Process>> launch) =>
+   RunWindowSlot(deviceId,package,transport,epoch,requestedAudio,launch,false);
 
   // Empty package is reserved for the physical display, never a valid app ID.
-  static void RunMirrorSlot(Guid deviceId,string transport,string epoch,Action<Action<Process>> launch) =>
-   RunWindowSlot(deviceId,"",transport,epoch,launch,true);
+  static void RunMirrorSlot(Guid deviceId,string transport,string epoch,bool requestedAudio,Action<bool,Action<Process>> launch) =>
+   RunWindowSlot(deviceId,"",transport,epoch,requestedAudio,launch,true);
 
-  static void RunWindowSlot(Guid deviceId,string package,string transport,string epoch,Action<Action<Process>> launch,bool mirror) {
+  static void RunWindowSlot(Guid deviceId,string package,string transport,string epoch,bool requestedAudio,Action<bool,Action<Process>> launch,bool mirror) {
    var key=(deviceId, package);
    AppSlot slot;
    lock(AppSlots) {
@@ -80,25 +80,44 @@ namespace Wea.Fluent {
      // Do not focus an old transport or launch a second physical display while it is closing.
      if(mirror) throw new InvalidOperationException("Previous mirror session is still open.");
     }
-    slot=new AppSlot(transport,epoch);
+    // scrcpy output capture is device-wide, not tied to a virtual display.
+    // Include pending starts and displaced transport/epoch slots until their exact
+    // process exits. A device gets one first-window decision per group of windows.
+    foreach(var previous in System.Linq.Enumerable.ToArray(AudioWindowSlots))
+     if(previous.Process!=null && previous.Process.WaitForExit(0)) AudioWindowSlots.Remove(previous);
+    bool first=!System.Linq.Enumerable.Any(AudioWindowSlots,s=>s.DeviceId==deviceId);
+    slot=new AppSlot(deviceId,transport,epoch);
     AppSlots[key]=slot;
+    AudioWindowSlots.Add(slot);
+    slot.ForwardAudio=first && requestedAudio;
    }
+   bool childStarted=false;
    try {
-    launch(child=>TrackAppWindow(key,slot,child));
+    launch(slot.ForwardAudio,child=>{
+     childStarted=true;
+     TrackAppWindow(key,slot,child);
+    });
    } catch {
     lock(AppSlots) {
      if(slot.Process==null && AppSlots.TryGetValue(key,out var current) && ReferenceEquals(current,slot))
       AppSlots.Remove(key);
+     // If the native child is already started but tracking failed, do not hand
+     // out another audio channel based on an unverified process exit.
+     if(!childStarted) AudioWindowSlots.Remove(slot);
     }
     throw;
    }
   }
 
-  sealed class AppSlot(string transport,string epoch) {
+  sealed class AppSlot(Guid deviceId,string transport,string epoch) {
+   internal readonly Guid DeviceId=deviceId;
    internal readonly string Transport=transport, Epoch=epoch;
    internal Process Process;
+   internal bool ForwardAudio;
   }
   static readonly System.Collections.Generic.Dictionary<(Guid DeviceId,string Package),AppSlot> AppSlots=new();
+  // Guarded by the same lock as AppSlots, including the period before Process.Start.
+  static readonly System.Collections.Generic.HashSet<AppSlot> AudioWindowSlots=new();
   static void TrackAppWindow((Guid DeviceId,string Package) key,AppSlot slot,Process child) {
    var process=Process.GetProcessById(child.Id);
    try {
@@ -109,6 +128,8 @@ namespace Wea.Fluent {
     process.Exited+=(_,_)=>{
      lock(AppSlots) {
       if(AppSlots.TryGetValue(key,out var current) && ReferenceEquals(current,slot)) AppSlots.Remove(key);
+      AudioWindowSlots.Remove(slot);
+      slot.Process=null;
       process.Dispose();
      }
     };
@@ -133,7 +154,7 @@ namespace Wea.Fluent {
   [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr window);
 
   static void StartNewShortcut(LaunchCommand command,Func<bool> canStart,byte[] iconPng,
-     Func<bool> canNavigate,string transportEpoch,Action<Process> opened,Guid placementDeviceId,Action<Process> track=null) {
+     Func<bool> canNavigate,string transportEpoch,Action<Process> opened,Guid placementDeviceId,Action<Process> track=null,bool forwardAudio=false) {
    string root=AppContext.BaseDirectory;
    var nav=AppWindowNavigation.Prepare(command?.Transport,transportEpoch,canNavigate,package:command?.Package,
        reopenWindow:canNavigate==null?null:old=>ReopenOwnedShortcutAsync(old,command,iconPng,canNavigate,transportEpoch,opened,placementDeviceId));
@@ -147,7 +168,7 @@ namespace Wea.Fluent {
    try {
     Action<string> output=nav==null?null:nav.ObserveScrcpyOutput;
     if(nav==null && placement!=null) nav=AppWindowNavigation.PreparePlacementOnly();
-    var child=ScrcpyApplicationLauncher.StartConfirmedShortcut(Path.Combine(root,"scrcpy","scrcpy.exe"),Path.Combine(root,"platform-tools","adb.exe"),command,Path.Combine(root,"scrcpy-test-manifest.json"),Path.Combine(root,"adb-test-manifest.json"),canStart,output,draftPipe);
+    var child=ScrcpyApplicationLauncher.StartConfirmedShortcut(Path.Combine(root,"scrcpy","scrcpy.exe"),Path.Combine(root,"platform-tools","adb.exe"),command.WithForwardAudio(forwardAudio),Path.Combine(root,"scrcpy-test-manifest.json"),Path.Combine(root,"adb-test-manifest.json"),canStart,output,draftPipe);
     track?.Invoke(child);
     opened?.Invoke(child);
     if(nav==null) { AppWindowIcon.Apply(child, command.WindowTitle, iconPng); return; }
@@ -181,7 +202,7 @@ namespace Wea.Fluent {
     using var timeout=new CancellationTokenSource(TimeSpan.FromSeconds(4));
     await old.WaitForExitAsync(timeout.Token).ConfigureAwait(false);
     closed=true;
-    await Task.Run(()=>StartShortcut(command,authorize,iconPng,authorize,epoch,opened,placementDeviceId)).ConfigureAwait(false);
+    await Task.Run(()=>StartShortcut(command.WithForwardAudio(placementDeviceId!=Guid.Empty && new Wea.App.DeviceCardPins().ShouldForwardAudio(placementDeviceId,command.Package)),authorize,iconPng,authorize,epoch,opened,placementDeviceId)).ConfigureAwait(false);
     return true;
    } catch(Exception error) when(error is InvalidOperationException or IOException or ArgumentException or
         TimeoutException or OperationCanceledException or System.ComponentModel.Win32Exception) {
@@ -204,7 +225,7 @@ namespace Wea.Fluent {
   internal static void StartNotification(LaunchCommand command,Func<bool> canStart,byte[] iconPng=null) {
    string root=AppContext.BaseDirectory;
    if(command==null||command.ImeMode||canStart==null)throw new InvalidOperationException("Notification launch requires an authorized standard client.");
-   var child=ScrcpyApplicationLauncher.StartConfirmedNotification(Path.Combine(root,"scrcpy","scrcpy.exe"),Path.Combine(root,"platform-tools","adb.exe"),command,Path.Combine(root,"scrcpy-test-manifest.json"),Path.Combine(root,"adb-test-manifest.json"),canStart);
+   var child=ScrcpyApplicationLauncher.StartConfirmedNotification(Path.Combine(root,"scrcpy","scrcpy.exe"),Path.Combine(root,"platform-tools","adb.exe"),command.WithForwardAudio(false),Path.Combine(root,"scrcpy-test-manifest.json"),Path.Combine(root,"adb-test-manifest.json"),canStart);
    AppWindowIcon.Apply(child, command.WindowTitle, iconPng);
   }
   internal static void Start(LaunchCommand command,Func<bool> canStart) {
