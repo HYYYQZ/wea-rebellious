@@ -178,6 +178,11 @@ class MqttBusConnection internal constructor(
                     check(codes.size == 1 && codes.single() == 0) {
                         "The PC did not confirm the clipboard write."
                     }
+                } else if (topic == "wea/devices/${settings.normalizedDeviceId}/desktop-control") {
+                    val codes = publication.getReasonCodes() ?: intArrayOf()
+                    check(codes.size == 1 && codes.single() == 0) {
+                        "The PC did not admit the desktop control request."
+                    }
                 }
                 result.complete(Unit)
             } catch (failure: Throwable) {

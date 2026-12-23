@@ -70,6 +70,8 @@ namespace Wea.Fluent {
    var key=(deviceId, package);
    AppSlot slot;
    lock(AppSlots) {
+    if(!mirror && ClosingAppWindows.Contains((deviceId,transport,epoch)))
+     throw new InvalidOperationException("Virtual windows are closing.");
     if(AppSlots.TryGetValue(key,out var existing) && (existing.Process==null || !existing.Process.WaitForExit(0))) {
      bool sameSession=existing.Transport==transport && existing.Epoch==epoch;
      // The first request owns startup, including the time before a native handle exists.
@@ -100,6 +102,43 @@ namespace Wea.Fluent {
    internal Process Process;
   }
   static readonly System.Collections.Generic.Dictionary<(Guid DeviceId,string Package),AppSlot> AppSlots=new();
+  static readonly System.Collections.Generic.HashSet<(Guid DeviceId,string Transport,string Epoch)> ClosingAppWindows=new();
+  static bool IsVirtualSlot((Guid DeviceId,string Package) key, AppSlot slot, Guid deviceId,string transport,string epoch) =>
+   key.DeviceId==deviceId && key.Package.Length>0 && slot.Transport==transport && slot.Epoch==epoch;
+  internal static int VirtualWindowCount(Guid deviceId,string transport,string epoch) {
+   lock(AppSlots) return System.Linq.Enumerable.Count(AppSlots,p=>IsVirtualSlot(p.Key,p.Value,deviceId,transport,epoch));
+  }
+  internal static async Task<int> CloseVirtualWindowsAsync(Guid deviceId,string transport,string epoch,Func<bool> authorize) {
+   var target=(deviceId,transport,epoch);
+   lock(AppSlots) { if(!ClosingAppWindows.Add(target)) return VirtualWindowCount(deviceId,transport,epoch); }
+   var requested=new System.Collections.Generic.HashSet<AppSlot>();
+   try {
+    var until=Environment.TickCount64+4000;
+    while(Environment.TickCount64<until && authorize()) {
+     AppSlot[] slots;
+     lock(AppSlots) slots=System.Linq.Enumerable.ToArray(System.Linq.Enumerable.Select(
+      System.Linq.Enumerable.Where(AppSlots,p=>IsVirtualSlot(p.Key,p.Value,deviceId,transport,epoch)),p=>p.Value));
+     if(slots.Length==0) break;
+     foreach(var slot in slots) {
+      if(requested.Contains(slot) || !authorize()) continue;
+      // Lock only while reading the tracked process and submitting WM_CLOSE;
+      // the retained handle and HWND PID check prevent targeting reused PIDs.
+      lock(AppSlots) {
+       try {
+        var process=slot.Process;
+        if(process==null) continue;
+        process.Refresh();
+        var hwnd=process.MainWindowHandle;
+        if(!process.HasExited && hwnd!=IntPtr.Zero && GetWindowThreadProcessId(hwnd,out uint pid)!=0 &&
+           pid==(uint)process.Id && process.CloseMainWindow()) requested.Add(slot);
+       } catch(Exception error) when(error is InvalidOperationException or System.ComponentModel.Win32Exception) { }
+      }
+     }
+     await Task.Delay(100).ConfigureAwait(false);
+    }
+    return VirtualWindowCount(deviceId,transport,epoch);
+   } finally { lock(AppSlots) ClosingAppWindows.Remove(target); }
+  }
   static void TrackAppWindow((Guid DeviceId,string Package) key,AppSlot slot,Process child) {
    var process=Process.GetProcessById(child.Id);
    try {

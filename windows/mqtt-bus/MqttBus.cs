@@ -231,6 +231,11 @@ public sealed class MqttBusAuthorizationPolicy : IMqttBusAuthorizationPolicy
                 : StringComparer.Ordinal.Equals(replyTarget, hostIdentity);
         }
 
+        if (StringComparer.Ordinal.Equals(publish.Topic, $"wea/devices/{principal.Identity}/desktop-control"))
+            return principal.Kind == MqttBusPrincipalKind.Device && !publish.Retain &&
+                publish.CorrelationId is { Length: 32 } id && id.All(char.IsAsciiHexDigit) &&
+                publish.ResponseTopic == $"wea/bus/replies/{principal.Identity}/{id}";
+
         if (principal.Kind == MqttBusPrincipalKind.Host)
             return deviceIdentities.Any(device => StringComparer.Ordinal.Equals(publish.Topic, $"wea/devices/{device}/commands"));
 
@@ -251,7 +256,8 @@ public sealed class MqttBusAuthorizationPolicy : IMqttBusAuthorizationPolicy
         }
         if (principal.Kind == MqttBusPrincipalKind.Host)
             return StringComparer.Ordinal.Equals(topicFilter, $"wea/bus/replies/{hostIdentity}/+") ||
-                   deviceIdentities.Any(device => StringComparer.Ordinal.Equals(topicFilter, $"wea/devices/{device}/notifications"));
+                   deviceIdentities.Any(device => StringComparer.Ordinal.Equals(topicFilter, $"wea/devices/{device}/notifications") ||
+                       StringComparer.Ordinal.Equals(topicFilter, $"wea/devices/{device}/desktop-control"));
 
         return StringComparer.Ordinal.Equals(topicFilter, $"wea/devices/{principal.Identity}/commands") ||
                StringComparer.Ordinal.Equals(topicFilter, $"wea/bus/replies/{principal.Identity}/+");

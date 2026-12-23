@@ -69,6 +69,7 @@ class MainActivity : ComponentActivity() {
     private var pairingState by mutableStateOf("")
     private var pairingDiagnosticsVisible by mutableStateOf(false)
     private var busState by mutableStateOf(MqttBusSnapshot())
+    private var phoneControlsForeground by mutableStateOf(false)
     private var busObserver: AutoCloseable? = null
     private var listenerObserver: AutoCloseable? = null
     private var listenerObserverGeneration = 0L
@@ -112,6 +113,8 @@ class MainActivity : ComponentActivity() {
                         verticalArrangement = Arrangement.spacedBy(16.dp)
                     ) {
                         Text(stringResource(R.string.app_name), style = MaterialTheme.typography.headlineMedium)
+                        if (mqttConfigured) PhoneControlCard(phoneControlsForeground &&
+                            busState.connected && "phone-desktop-controls" in busState.readyModules)
                         if (!mqttConfigured) Card(Modifier.fillMaxWidth()) {
                             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                 Text("\u9996\u6b21\u8bbe\u7f6e", style = MaterialTheme.typography.titleMedium)
@@ -281,6 +284,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        phoneControlsForeground = true
         val bindingGeneration = ++listenerObserverGeneration
         listenerObserver?.close()
         listenerObserver = WeaListener.observeBinding {
@@ -619,6 +623,7 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onPause() {
+        phoneControlsForeground = false
         reverseForeground = null
         listenerObserverGeneration++
         listenerObserver?.close()

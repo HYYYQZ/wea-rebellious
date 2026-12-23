@@ -744,6 +744,42 @@ static class Program
         catch (UnauthorizedAccessException) { wrongResponseRejected = true; }
         Check(wrongResponseRejected, "request result rejects a validly authenticated response from the wrong device");
 
+        // Device-origin command/reply round-trip through the production broker ACL.
+        string controlId=Guid.NewGuid().ToString("N"), controlTopic="wea/devices/device-b/desktop-control";
+        string controlReply=$"wea/bus/replies/device-b/{controlId}";
+        int controlCalls=0;
+        var controlSeen=new TaskCompletionSource<MqttApplicationMessage>(TaskCreationOptions.RunContinuationsAsynchronously);
+        deviceB.ApplicationMessageReceivedAsync += args => {
+            if(args.ApplicationMessage.Topic==controlReply) controlSeen.TrySetResult(args.ApplicationMessage);
+            return Task.CompletedTask;
+        };
+        var controlSubscription=await deviceB.SubscribeAsync(new MqttClientSubscribeOptionsBuilder()
+            .WithTopicFilter("wea/bus/replies/device-b/+",MqttQualityOfServiceLevel.AtLeastOnce).Build());
+        Check(controlSubscription.Items.Single().ResultCode==MqttClientSubscribeResultCode.GrantedQoS1,"phone can receive its own control response");
+        await service.SubscribeAsync(controlTopic,async (message,ct)=>{
+            Check(message.SourceDeviceId=="device-b" && message.CorrelationId==controlId &&
+                Encoding.UTF8.GetString(message.Payload)=="audio-off","control request credential source, action and correlation verified");
+            Interlocked.Increment(ref controlCalls);
+            await service.ReplyAsync(message,Encoding.UTF8.GetBytes("confirmed"),ct);
+        });
+        await WaitForBrokerSubscriptionAsync(broker,service.ClientId,controlTopic,TimeSpan.FromSeconds(5));
+        MqttApplicationMessage Control(string topic,string reply,bool retain=false)=>new MqttApplicationMessageBuilder()
+            .WithTopic(topic).WithPayload("audio-off").WithResponseTopic(reply)
+            .WithCorrelationData(Encoding.UTF8.GetBytes(controlId)).WithRetainFlag(retain)
+            .WithQualityOfServiceLevel(MqttQualityOfServiceLevel.AtLeastOnce).WithMessageExpiryInterval(9)
+            .WithUserProperty("wea-message-id",controlId)
+            .WithUserProperty("wea-expires-at-utc-ms",DateTimeOffset.UtcNow.AddSeconds(9).ToUnixTimeMilliseconds().ToString(CultureInfo.InvariantCulture)).Build();
+        Check((await deviceA.PublishAsync(Control(controlTopic,controlReply))).ReasonCode==MqttClientPublishReasonCode.NotAuthorized,"other device cannot control device-b windows or audio");
+        Check((await deviceB.PublishAsync(Control(controlTopic,$"wea/bus/replies/device-a/{controlId}"))).ReasonCode==MqttClientPublishReasonCode.NotAuthorized,"control reply cannot be redirected");
+        Check((await deviceB.PublishAsync(Control(controlTopic,controlReply,true))).ReasonCode==MqttClientPublishReasonCode.NotAuthorized,"retained desktop control rejected");
+        Check((await deviceB.PublishAsync(Control(controlTopic,controlReply))).IsSuccess,"own exact desktop control request admitted");
+        var confirmed=await controlSeen.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        Check(Encoding.UTF8.GetString(confirmed.PayloadSegment.AsSpan())=="confirmed" &&
+            Encoding.UTF8.GetString(confirmed.CorrelationData)==controlId &&
+            confirmed.UserProperties.Any(p=>p.Name=="wea-source-device-id" && p.Value=="wea-host"),"phone receives credential-bound real host reply");
+        await deviceB.PublishAsync(Control(controlTopic,controlReply));
+        await Task.Delay(150);
+        Check(controlCalls==1,"duplicate desktop control is not executed twice");
         await deviceA.DisconnectAsync();
         await deviceB.DisconnectAsync();
     }

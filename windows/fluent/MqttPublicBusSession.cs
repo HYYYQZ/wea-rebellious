@@ -33,8 +33,17 @@ internal sealed class MqttPublicBusSession : IAppMetadataProvider, IAsyncDisposa
 
     private sealed record Subscription(string Topic, Func<MqttBusMessage, CancellationToken, Task> Handler);
 
-    public MqttPublicBusSession(PortMappingManager portMappingManager) =>
+    private readonly Func<MqttBusinessBusConnection, Guid, MqttBusMessage, CancellationToken, Task> phoneControl;
+    public MqttPublicBusSession(PortMappingManager portMappingManager,
+        Func<MqttBusinessBusConnection, Guid, MqttBusMessage, CancellationToken, Task> phoneControl = null)
+    {
         portMappings = portMappingManager ?? throw new ArgumentNullException(nameof(portMappingManager));
+        this.phoneControl = phoneControl;
+    }
+
+    private Task SubscribePhoneControlsAsync(MqttBusinessBusConnection active, Guid identity, CancellationToken ct) =>
+        phoneControl is null ? Task.CompletedTask : active.SubscribeAsync($"wea/devices/{identity:D}/desktop-control",
+            (message, token) => phoneControl(active, identity, message, token), ct);
 
     public LoopbackMqttBrokerHost Broker => broker;
     public MqttBusinessBusConnection Connection => connection;
@@ -111,6 +120,7 @@ internal sealed class MqttPublicBusSession : IAppMetadataProvider, IAsyncDisposa
             deviceId = identity;
             transport = selectedTransport;
             WatchClipboardSession(connection, authorization);
+            await SubscribePhoneControlsAsync(connection, identity, cancellationToken).ConfigureAwait(false);
         }
         catch (Exception startError)
         {
@@ -244,6 +254,7 @@ internal sealed class MqttPublicBusSession : IAppMetadataProvider, IAsyncDisposa
                         System.Diagnostics.Debug.WriteLine("USB resume: authenticated status not ready.");
                         return null;
                     }
+                    await SubscribePhoneControlsAsync(attemptConnection, identity, cancellationToken).ConfigureAwait(false);
                     if (!SameTransport()) return null;
                     cancellationToken.ThrowIfCancellationRequested();
                     if (!mayRecover()) return null;

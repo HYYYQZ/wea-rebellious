@@ -28,6 +28,7 @@ class MqttSessionService : Service() {
     private var draining = false
     private var pendingStop: (() -> Unit)? = null
     private var notificationControl: MqttNotificationControlModule? = null
+    private var phoneControls: PhoneControlModule? = null
 
     private class ClipboardReceiver(
         val owner: String,
@@ -140,8 +141,10 @@ class MqttSessionService : Service() {
         currentLease = lease
         val control = MqttNotificationControlModule(applicationContext, settings, SESSION_OWNER)
         notificationControl = control
+        val phone = PhoneControlModule(settings, SESSION_OWNER)
+        phoneControls = phone
         MqttBusRuntime.acquirePrimary(settings, SESSION_OWNER,
-            listOf(MqttAppCatalogModule(applicationContext, settings, SESSION_OWNER),control),trust
+            listOf(MqttAppCatalogModule(applicationContext, settings, SESSION_OWNER),control,phone),trust
         ).whenComplete { snapshot, failure ->
             handler.post {
                 if (ticket != generation || currentLease !== lease) return@post
@@ -152,6 +155,7 @@ class MqttSessionService : Service() {
                     return@post
                 }
                 ownerAcquired = true
+                phone.activate()
                 AndroidNotificationForwarder.onSessionStateChanged(this,settings)
                 startClipboardReceiver(settings)
                 handler.removeCallbacks(retry)
@@ -181,6 +185,8 @@ class MqttSessionService : Service() {
         stopClipboardReceiver()
         notificationControl?.invalidate()
         notificationControl = null
+        phoneControls?.invalidate()
+        phoneControls = null
         AndroidNotificationForwarder.onSessionStateChanged(this,null)
         val settings = sessionSettings
         val lease = currentLease

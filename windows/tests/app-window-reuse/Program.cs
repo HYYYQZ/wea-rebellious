@@ -3,6 +3,10 @@ using System.Reflection;
 using System.IO;
 
 if(args.Contains("--fixture-child")) { Console.ReadLine(); return; }
+if(args.Contains("--fixture-window")) {
+    var thread=new Thread(()=>{var app=new System.Windows.Application(); app.Run(new System.Windows.Window { Title="WEA isolated fixture", Width=240, Height=120 });});
+    thread.SetApartmentState(ApartmentState.STA); thread.Start(); thread.Join(); return;
+}
 
 var method = Assembly.Load("WEA").GetType("Wea.Fluent.ApplicationLaunch", true)!
     .GetMethod("RunAppSlot", BindingFlags.Static | BindingFlags.NonPublic)!;
@@ -80,6 +84,35 @@ try {
 } finally {mirrorChild.StandardInput.WriteLine(); if(!mirrorChild.WaitForExit(5000)) throw new Exception("Mirror child did not exit"); }
 Mirror(mirrorLive,"fixture-live","2",_=>mirrors++);
 Check(mirrors==5,"closed mirror can deliberately reopen");
+
+var closeType=Assembly.Load("WEA").GetType("Wea.Fluent.ApplicationLaunch",true)!;
+var closeMethod=closeType.GetMethod("CloseVirtualWindowsAsync",BindingFlags.Static|BindingFlags.NonPublic)!;
+Task<int> CloseVirtual(Guid id,string transport,string epoch,Func<bool> current)=>
+    (Task<int>)closeMethod.Invoke(null,new object[]{id,transport,epoch,current})!;
+var countMethod=closeType.GetMethod("VirtualWindowCount",BindingFlags.Static|BindingFlags.NonPublic)!;
+int VirtualCount(Guid id,string transport,string epoch)=>(int)countMethod.Invoke(null,new object[]{id,transport,epoch})!;
+var windowStart=new ProcessStartInfo(Environment.ProcessPath!) {UseShellExecute=false,CreateNoWindow=true};
+if(Path.GetFileNameWithoutExtension(Environment.ProcessPath).Equals("dotnet",StringComparison.OrdinalIgnoreCase))
+    windowStart.ArgumentList.Add(Assembly.GetExecutingAssembly().Location);
+windowStart.ArgumentList.Add("--fixture-window");
+var closeDevice=Guid.NewGuid();var otherDevice=Guid.NewGuid();
+var fixtureWindows=Enumerable.Range(0,4).Select(_=>Process.Start(windowStart)!).ToArray();
+try {
+    var deadline=Environment.TickCount64+10000;
+    while(fixtureWindows.Any(p=>{p.Refresh();return !p.HasExited && p.MainWindowHandle==IntPtr.Zero;}) && Environment.TickCount64<deadline) await Task.Delay(100);
+    Check(fixtureWindows.All(p=>!p.HasExited && p.MainWindowHandle!=IntPtr.Zero),"isolated synthetic windows are ready");
+    void Track(Guid id,string package,Process p)=>method.Invoke(null,new object[]{id,package,"fixture-close","1",false,(Action<bool,Action<Process>>)((_,track)=>track(p))});
+    Track(closeDevice,app,fixtureWindows[0]); Track(closeDevice,"org.example.two",fixtureWindows[1]);
+    Mirror(closeDevice,"fixture-close","1",track=>track(fixtureWindows[2]));
+    Track(otherDevice,app,fixtureWindows[3]);
+    Check(VirtualCount(closeDevice,"fixture-close","1")==2,"only owned virtual app windows are counted");
+    Check(await CloseVirtual(closeDevice,"fixture-close","1",()=>false)==2 && fixtureWindows.All(p=>!p.HasExited),"invalidated session cannot close windows");
+    Check(await CloseVirtual(closeDevice,"fixture-close","1",()=>true)==0,"owned app windows close and exit confirmed");
+    Check(fixtureWindows[0].HasExited && fixtureWindows[1].HasExited && !fixtureWindows[2].HasExited && !fixtureWindows[3].HasExited,"mirror and other-device process remain untouched");
+    Check(await CloseVirtual(closeDevice,"fixture-close","1",()=>true)==0,"repeat close is harmless");
+} finally {
+    foreach(var process in fixtureWindows) { if(!process.HasExited) {process.CloseMainWindow(); if(!process.WaitForExit(5000)) process.Kill(); } process.Dispose(); }
+}
 
 void AudioApp(Guid id,string package,string epoch,bool requested,Action<bool,Action<Process>> launch) =>
     method.Invoke(null,new object[]{id,package,"test-device",epoch,requested,launch});
