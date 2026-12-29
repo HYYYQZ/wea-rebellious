@@ -70,8 +70,8 @@ namespace Wea.Fluent {
    var key=(deviceId, package);
    AppSlot slot;
    lock(AppSlots) {
-    if(!mirror && ClosingAppWindows.Contains((deviceId,transport,epoch)))
-     throw new InvalidOperationException("Virtual windows are closing.");
+    if(ClosingAppWindows.TryGetValue((deviceId,transport,epoch),out var closeMirror) && (!mirror || closeMirror))
+     throw new InvalidOperationException("Display windows are closing.");
     if(AppSlots.TryGetValue(key,out var existing) && (existing.Process==null || !existing.Process.WaitForExit(0))) {
      bool sameSession=existing.Transport==transport && existing.Epoch==epoch;
      // The first request owns startup, including the time before a native handle exists.
@@ -102,22 +102,32 @@ namespace Wea.Fluent {
    internal Process Process;
   }
   static readonly System.Collections.Generic.Dictionary<(Guid DeviceId,string Package),AppSlot> AppSlots=new();
-  static readonly System.Collections.Generic.HashSet<(Guid DeviceId,string Transport,string Epoch)> ClosingAppWindows=new();
-  static bool IsVirtualSlot((Guid DeviceId,string Package) key, AppSlot slot, Guid deviceId,string transport,string epoch) =>
-   key.DeviceId==deviceId && key.Package.Length>0 && slot.Transport==transport && slot.Epoch==epoch;
-  internal static int VirtualWindowCount(Guid deviceId,string transport,string epoch) {
-   lock(AppSlots) return System.Linq.Enumerable.Count(AppSlots,p=>IsVirtualSlot(p.Key,p.Value,deviceId,transport,epoch));
+  // Keep legacy close-windows virtual-only. The new action explicitly includes the mirror.
+  static readonly System.Collections.Generic.Dictionary<(Guid DeviceId,string Transport,string Epoch),bool> ClosingAppWindows=new();
+  static bool IsDisplaySlot((Guid DeviceId,string Package) key, AppSlot slot, Guid deviceId,string transport,string epoch,bool includeMirror) =>
+   key.DeviceId==deviceId && (includeMirror || key.Package.Length>0) && slot.Transport==transport && slot.Epoch==epoch;
+  static int WindowCount(Guid deviceId,string transport,string epoch,bool includeMirror) {
+   lock(AppSlots) return System.Linq.Enumerable.Count(AppSlots,p=>IsDisplaySlot(p.Key,p.Value,deviceId,transport,epoch,includeMirror));
   }
-  internal static async Task<int> CloseVirtualWindowsAsync(Guid deviceId,string transport,string epoch,Func<bool> authorize) {
+  internal static int VirtualWindowCount(Guid deviceId,string transport,string epoch) => WindowCount(deviceId,transport,epoch,false);
+  internal static int DisplayWindowCount(Guid deviceId,string transport,string epoch) => WindowCount(deviceId,transport,epoch,true);
+  internal static (int Virtual, int Total) DisplayWindowCounts(Guid deviceId,string transport,string epoch) {
+   lock(AppSlots) return (VirtualWindowCount(deviceId,transport,epoch),DisplayWindowCount(deviceId,transport,epoch));
+  }
+  internal static Task<int> CloseVirtualWindowsAsync(Guid deviceId,string transport,string epoch,Func<bool> authorize) =>
+   CloseDisplayWindowsCoreAsync(deviceId,transport,epoch,authorize,false);
+  internal static Task<int> CloseDisplayWindowsAsync(Guid deviceId,string transport,string epoch,Func<bool> authorize) =>
+   CloseDisplayWindowsCoreAsync(deviceId,transport,epoch,authorize,true);
+  static async Task<int> CloseDisplayWindowsCoreAsync(Guid deviceId,string transport,string epoch,Func<bool> authorize,bool includeMirror) {
    var target=(deviceId,transport,epoch);
-   lock(AppSlots) { if(!ClosingAppWindows.Add(target)) return VirtualWindowCount(deviceId,transport,epoch); }
+   lock(AppSlots) { if(!ClosingAppWindows.TryAdd(target,includeMirror)) return WindowCount(deviceId,transport,epoch,includeMirror); }
    var requested=new System.Collections.Generic.HashSet<AppSlot>();
    try {
     var until=Environment.TickCount64+4000;
     while(Environment.TickCount64<until && authorize()) {
      AppSlot[] slots;
      lock(AppSlots) slots=System.Linq.Enumerable.ToArray(System.Linq.Enumerable.Select(
-      System.Linq.Enumerable.Where(AppSlots,p=>IsVirtualSlot(p.Key,p.Value,deviceId,transport,epoch)),p=>p.Value));
+      System.Linq.Enumerable.Where(AppSlots,p=>IsDisplaySlot(p.Key,p.Value,deviceId,transport,epoch,includeMirror)),p=>p.Value));
      if(slots.Length==0) break;
      foreach(var slot in slots) {
       if(requested.Contains(slot) || !authorize()) continue;
@@ -136,7 +146,7 @@ namespace Wea.Fluent {
      }
      await Task.Delay(100).ConfigureAwait(false);
     }
-    return VirtualWindowCount(deviceId,transport,epoch);
+    return WindowCount(deviceId,transport,epoch,includeMirror);
    } finally { lock(AppSlots) ClosingAppWindows.Remove(target); }
   }
   static void TrackAppWindow((Guid DeviceId,string Package) key,AppSlot slot,Process child) {

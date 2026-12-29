@@ -12,13 +12,15 @@ import org.eclipse.paho.mqttv5.common.packet.UserProperty
 import org.json.JSONObject
 
 internal data class PhoneControlStatus(val ok: Boolean, val enabled: Boolean, val running: Boolean,
-    val switching: Boolean, val windows: Int, val session: String = "") {
+    val switching: Boolean, val windows: Int, val displays: Int? = null, val session: String = "") {
     companion object {
         fun decode(payload: ByteArray): PhoneControlStatus {
             require(payload.size in 1..512)
             val json=JSONObject(payload.toString(Charsets.UTF_8))
+            val windows=json.getInt("windows").also { require(it>=0) }
+            val displays=if(json.has("displays")) json.getInt("displays").also { require(it>=windows) } else null
             return PhoneControlStatus(json.getBoolean("ok"),json.getBoolean("enabled"),json.getBoolean("running"),
-                json.getBoolean("switching"),json.getInt("windows").also { require(it>=0) })
+                json.getBoolean("switching"),windows,displays)
         }
     }
 }
@@ -54,7 +56,7 @@ internal class PhoneControlModule(private val settings: MqttConnectionSettings, 
     }
 
     private fun requestBlocking(action:String):PhoneControlStatus {
-        require(action in setOf("status","audio-on","audio-off","close-windows"))
+        require(action in setOf("status","audio-on","audio-off","close-windows","close-displays"))
         check(active===this && MqttBusRuntime.snapshot().connected)
         val id=UUID.randomUUID().toString().replace("-","")
         val deadline=System.currentTimeMillis()+9000L

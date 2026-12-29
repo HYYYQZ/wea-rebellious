@@ -91,12 +91,17 @@ Task<int> CloseVirtual(Guid id,string transport,string epoch,Func<bool> current)
     (Task<int>)closeMethod.Invoke(null,new object[]{id,transport,epoch,current})!;
 var countMethod=closeType.GetMethod("VirtualWindowCount",BindingFlags.Static|BindingFlags.NonPublic)!;
 int VirtualCount(Guid id,string transport,string epoch)=>(int)countMethod.Invoke(null,new object[]{id,transport,epoch})!;
+var closeDisplaysMethod=closeType.GetMethod("CloseDisplayWindowsAsync",BindingFlags.Static|BindingFlags.NonPublic)!;
+Task<int> CloseDisplays(Guid id,string transport,string epoch,Func<bool> current)=>
+    (Task<int>)closeDisplaysMethod.Invoke(null,new object[]{id,transport,epoch,current})!;
+var displayCountMethod=closeType.GetMethod("DisplayWindowCount",BindingFlags.Static|BindingFlags.NonPublic)!;
+int DisplayCount(Guid id,string transport,string epoch)=>(int)displayCountMethod.Invoke(null,new object[]{id,transport,epoch})!;
 var windowStart=new ProcessStartInfo(Environment.ProcessPath!) {UseShellExecute=false,CreateNoWindow=true};
 if(Path.GetFileNameWithoutExtension(Environment.ProcessPath).Equals("dotnet",StringComparison.OrdinalIgnoreCase))
     windowStart.ArgumentList.Add(Assembly.GetExecutingAssembly().Location);
 windowStart.ArgumentList.Add("--fixture-window");
 var closeDevice=Guid.NewGuid();var otherDevice=Guid.NewGuid();
-var fixtureWindows=Enumerable.Range(0,4).Select(_=>Process.Start(windowStart)!).ToArray();
+var fixtureWindows=Enumerable.Range(0,5).Select(_=>Process.Start(windowStart)!).ToArray();
 try {
     var deadline=Environment.TickCount64+10000;
     while(fixtureWindows.Any(p=>{p.Refresh();return !p.HasExited && p.MainWindowHandle==IntPtr.Zero;}) && Environment.TickCount64<deadline) await Task.Delay(100);
@@ -110,6 +115,14 @@ try {
     Check(await CloseVirtual(closeDevice,"fixture-close","1",()=>true)==0,"owned app windows close and exit confirmed");
     Check(fixtureWindows[0].HasExited && fixtureWindows[1].HasExited && !fixtureWindows[2].HasExited && !fixtureWindows[3].HasExited,"mirror and other-device process remain untouched");
     Check(await CloseVirtual(closeDevice,"fixture-close","1",()=>true)==0,"repeat close is harmless");
+    Check(DisplayCount(closeDevice,"fixture-close","1")==1,"mirror-only device has one closable display");
+    Track(closeDevice,"org.example.three",fixtureWindows[4]);
+    Check(DisplayCount(closeDevice,"fixture-close","1")==2 && VirtualCount(closeDevice,"fixture-close","1")==1,"all-display count includes mirror");
+    Check(await CloseDisplays(closeDevice,"fixture-close","2",()=>true)==0 && !fixtureWindows[2].HasExited,"different epoch cannot close the mirror");
+    Check(await CloseDisplays(closeDevice,"fixture-close","1",()=>false)==2 && !fixtureWindows[2].HasExited && !fixtureWindows[4].HasExited,"invalidated all-display request cannot close windows");
+    Check(await CloseDisplays(closeDevice,"fixture-close","1",()=>true)==0,"all owned visual windows exit");
+    Check(fixtureWindows[2].HasExited && fixtureWindows[4].HasExited && !fixtureWindows[3].HasExited,"mirror and app close without touching other device");
+    Check(await CloseDisplays(closeDevice,"fixture-close","1",()=>true)==0,"repeated all-display close is harmless");
 } finally {
     foreach(var process in fixtureWindows) { if(!process.HasExited) {process.CloseMainWindow(); if(!process.WaitForExit(5000)) process.Kill(); } process.Dispose(); }
 }

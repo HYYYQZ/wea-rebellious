@@ -17,7 +17,7 @@ public partial class MainWindow
             message.ResponseTopic != $"wea/bus/replies/{identity:D}/{id}" ||
             message.ExpiresAtUtc is null || message.IsExpired() || message.Payload.Length > 32) return;
         var action = Encoding.UTF8.GetString(message.Payload);
-        if (action is not ("status" or "audio-on" or "audio-off" or "close-windows")) return;
+        if (action is not ("status" or "audio-on" or "audio-off" or "close-windows" or "close-displays")) return;
         var generation = connection.Status.ConnectionEpoch;
         if (Dispatcher.HasShutdownStarted) return;
         try {
@@ -45,20 +45,24 @@ public partial class MainWindow
                                 !(SameScreenDevice(target,deviceAudioOwner) && deviceAudioProcess.HasProcess);
                         }
                     } catch (Exception) { ok=false; }
-                } else if(action=="close-windows") {
+                } else if(action is "close-windows" or "close-displays") {
                     try {
-                        var remaining=await Task.Run(() => Wea.Fluent.ApplicationLaunch.CloseVirtualWindowsAsync(identity,target.Transport,target.Epoch,
-                            () => !Dispatcher.HasShutdownStarted && Dispatcher.Invoke(Current)));
+                        bool Authorize() => !Dispatcher.HasShutdownStarted && Dispatcher.Invoke(Current);
+                        var remaining=await Task.Run(() => action=="close-displays" ?
+                            Wea.Fluent.ApplicationLaunch.CloseDisplayWindowsAsync(identity,target.Transport,target.Epoch,Authorize) :
+                            Wea.Fluent.ApplicationLaunch.CloseVirtualWindowsAsync(identity,target.Transport,target.Epoch,Authorize));
                         ok=remaining==0;
                         KickDeviceAudio();
                     } catch(Exception) { ok=false; }
                 }
                 if (!Current()) return;
+                var counts=Wea.Fluent.ApplicationLaunch.DisplayWindowCounts(identity,target.Transport,target.Epoch);
                 var payload=JsonSerializer.SerializeToUtf8Bytes(new {
                     ok, enabled=DeviceAudioEnabled(target),
                     running=SameScreenDevice(target,deviceAudioOwner) && deviceAudioProcess.HasProcess,
                     switching=deviceAudioBusy,
-                    windows=Wea.Fluent.ApplicationLaunch.VirtualWindowCount(identity,target.Transport,target.Epoch)
+                    windows=counts.Virtual,
+                    displays=counts.Total
                 });
                 await connection.ReplyAsync(message,payload,ct);
             });
